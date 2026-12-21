@@ -761,6 +761,11 @@ fun PasswordSignScreen(
                                             fadeOut(animationSpec = tween(300)),
                                 modifier = Modifier.zIndex(1f)
                             ) {
+                                BackHandler(isMapGetting) {
+                                    pendingAutoSignAction = null
+                                    isSigning.value = false
+                                    isMapGetting = false
+                                }
                                 GetLocationComponent(
                                     classId = destination.classId,
                                     confirmButtonText = {
@@ -770,11 +775,6 @@ fun PasswordSignScreen(
                                     locationData = it
                                     pendingAutoSignAction?.invoke()
                                     pendingAutoSignAction = null
-                                }
-                                BackHandler(isMapGetting) {
-                                    pendingAutoSignAction = null
-                                    isSigning.value = false
-                                    isMapGetting = false
                                 }
                             }
                         }

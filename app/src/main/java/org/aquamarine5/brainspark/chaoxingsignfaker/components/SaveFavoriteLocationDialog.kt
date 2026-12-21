@@ -57,7 +57,9 @@ fun SaveFavoriteLocationDialog(
     location: ChaoxingLocationSignEntity,
     onDismiss: () -> Unit,
     onSaveToFavorite: (ChaoxingLocation) -> Unit = {},
-    label: String? = null
+    label: String? = null,
+    titleText: String = "是否收藏刚才的签到位置？",
+    isShowDontRemindOption: Boolean = true
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -110,7 +112,7 @@ fun SaveFavoriteLocationDialog(
                 },
                 enabled = trimmedLabel.isNotBlank()
             ) {
-                Text("是")
+                Text(if (isShowDontRemindOption) "是" else "保存")
             }
         },
         dismissButton = {
@@ -118,29 +120,31 @@ fun SaveFavoriteLocationDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    coroutineScope.launch(Dispatchers.IO) {
-                        context.chaoxingDataStore.updateData {
-                            it.toBuilder()
-                                .addDontSaveNearbyPosition(location.toChaoxingLocation(trimmedLabel.ifBlank { location.address }))
-                                .build()
+                if (isShowDontRemindOption) {
+                    TextButton(onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        coroutineScope.launch(Dispatchers.IO) {
+                            context.chaoxingDataStore.updateData {
+                                it.toBuilder()
+                                    .addDontSaveNearbyPosition(location.toChaoxingLocation(trimmedLabel.ifBlank { location.address }))
+                                    .build()
+                            }
                         }
+                        onDismiss()
+                    }) {
+                        Text("此地点附近不再提醒")
                     }
-                    onDismiss()
-                }) {
-                    Text("此地点附近不再提醒")
                 }
                 FilledTonalButton(onClick = {
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
                     onDismiss()
                 }) {
-                    Text("否")
+                    Text(if (isShowDontRemindOption) "否" else "取消")
                 }
             }
         },
         title = {
-            Text("是否收藏刚才的签到位置？")
+            Text(titleText)
         }
     )
 }

@@ -17,6 +17,8 @@ sentry {
     org = "aquamarine5"
     projectName = "chaoxingsignfaker"
     authToken = System.getenv("SENTRY_AUTH_TOKEN") ?: findProperty("sentry.authToken")
+    includeProguardMapping = (System.getenv("SENTRY_AUTH_TOKEN") ?: findProperty("sentry.authToken")) != null
+    autoUploadProguardMapping = (System.getenv("SENTRY_AUTH_TOKEN") ?: findProperty("sentry.authToken")) != null
 }
 
 stackbricksConfig {
@@ -85,18 +87,19 @@ android {
         applicationId = "org.aquamarine5.brainspark.chaoxingsignfaker"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1_2002_1216
-        versionName = "1.20.2-stable-261216"
+        versionCode = 1_2002_1221
+        versionName = "1.20.2-clean-261221"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
         register("chaoxingsignfaker") {
-            storeFile file("..\\chaoxingsignfaker.jks")
-            storePassword System.getenv("keystorePassword")
-            keyAlias "chaoxingsignfaker"
-            keyPassword System.getenv("keystorePassword")
+            def ksPath = System.getenv("KEYSTORE_PATH") ?: "../chaoxingsignfaker.jks"
+            storeFile file(ksPath)
+            storePassword System.getenv("keystorePassword") ?: "chaoxingsignfaker"
+            keyAlias System.getenv("KEYSTORE_ALIAS") ?: "chaoxingsignfaker"
+            keyPassword System.getenv("keystorePassword") ?: "chaoxingsignfaker"
         }
     }
     buildFeatures {
@@ -115,12 +118,12 @@ android {
             )
             signingConfig signingConfigs.chaoxingsignfaker
             buildConfigField("String", "releaseDate", "\"${new Date().format('yyyy-MM-dd HH:mm:ss')}\"")
-            buildConfigField("String", "umengChannel", "\"${System.getenv("UMENG_CHANNEL")}\"" ?: '"Stackbricks"')
+            buildConfigField("String", "umengChannel", System.getenv("UMENG_CHANNEL") ? "\"${System.getenv("UMENG_CHANNEL")}\"" : '"Stackbricks"')
         }
         debug {
             signingConfig signingConfigs.chaoxingsignfaker
             buildConfigField("String", "releaseDate", "\"${new Date().format('yyyy-MM-dd HH:mm:ss')}\"")
-            buildConfigField("String", "umengChannel", "\"${System.getenv("UMENG_CHANNEL")}\"" ?: '"Stackbricks"')
+            buildConfigField("String", "umengChannel", System.getenv("UMENG_CHANNEL") ? "\"${System.getenv("UMENG_CHANNEL")}\"" : '"Stackbricks"')
         }
     }
 

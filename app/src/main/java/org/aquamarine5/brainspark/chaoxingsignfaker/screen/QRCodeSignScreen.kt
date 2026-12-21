@@ -1008,6 +1008,10 @@ fun QRCodeSignScreen(
                                             fadeOut(animationSpec = tween(300)),
                                 modifier = Modifier.zIndex(1f)
                             ) {
+                                BackHandler(isMapGetting) {
+                                    isSigning.value = false
+                                    isMapGetting = false
+                                }
                                 GetLocationComponent(
                                     classId = destination.classId,
                                     confirmButtonText = {
@@ -1016,10 +1020,6 @@ fun QRCodeSignScreen(
                                     locationData = it
                                     isMapGetting = false
                                     beginQRContinuousSigning()
-                                }
-                                BackHandler(isMapGetting) {
-                                    isSigning.value = false
-                                    isMapGetting = false
                                 }
                             }
                             AnimatedVisibility(

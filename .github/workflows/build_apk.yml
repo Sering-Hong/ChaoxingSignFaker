@@ -1,0 +1,98 @@
+name: Build ChaoxingSignFaker APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  build_android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Set up Android SDK (37.2)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.2'
+
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p /tmp/csf_key
+          if [ -n "$KEYSTORE_PASSWORD" ]; then
+            cp chaoxingsignfaker.jks /tmp/csf_key/release.jks
+            echo "KEYSTORE_PATH=/tmp/csf_key/release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_ALIAS=chaoxingsignfaker" >> "$GITHUB_ENV"
+            echo "keystorePassword=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            KS_PASS="chaoxingclean123"
+            keytool -genkeypair -v \
+              -keystore /tmp/csf_key/release.jks \
+              -storepass "$KS_PASS" \
+              -keypass "$KS_PASS" \
+              -alias chaoxingclean \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=ChaoxingSignFakerClean, OU=Dev, O=Personal, L=CN, S=CN, C=CN"
+            echo "KEYSTORE_PATH=/tmp/csf_key/release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_ALIAS=chaoxingclean" >> "$GITHUB_ENV"
+            echo "keystorePassword=$KS_PASS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Extract versionName
+        run: |
+          ver=$(grep 'versionName = ' app/build.gradle | head -n 1 | sed -E 's/.*versionName = "([^"]+)".*/\1/')
+          echo "APP_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Build Release APK
+        env:
+          GHP_ACTOR: ${{ github.actor }}
+          GHP_TOKEN: ${{ secrets.GHP_TOKEN || secrets.GITHUB_TOKEN }}
+          UMENG_CHANNEL: GithubRelease
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Prepare output APK
+        run: |
+          mkdir -p app/build/outputs/signed-apk
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/signed-apk/ChaoxingSignFaker-v${APP_VERSION}-arm64.apk"
+          ls -lh app/build/outputs/signed-apk/
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaoxingsignfaker-android-apk
+          path: app/build/outputs/signed-apk/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: ChaoxingSignFaker v${{ env.APP_VERSION }}
+          body: |
+            ## 界面精简与地图选点升级
+            - **首页精简降噪**：移除首页弹窗与广告/提示横幅，将原本大块操作按钮收拢为顶部紧凑「扫码 / 群聊」按钮；课程卡片改为轻量 Material 3 卡片样式，信息单行对齐更清爽。
+            - **首页「当前定位 & 快捷切换」卡片**：直接在首页展示当前生效定位，支持一键切换收藏位置 / 实时定位 / 跳转地图选点，次要坐标参数折叠收纳。
+            - **地图选点全面重做（参考 TronClass Plus）**：新增顶部悬浮地点搜索栏（百度搜索 + Nominatim / Photon + 系统原生地理编码多源兜底，支持最近搜索历史与直接输入经纬度）、地图内一键星标收藏、智能坐标粘贴拆分（支持 BD-09 / GCJ-02 / WGS-84 自动换算）、底部紧凑选点卡片与签到范围距离提示，并修复原版重定位按钮失效、坐标标签缺失与历史点位不可点击等问题。
+            - **设置页统一视觉**：将原本 8 个不同颜色的大块按钮整理为 4 组 Material 3 分组列表。
+
+            > 提示：本包使用独立签名构建，如手机已安装原版 ChaoxingSignFaker，请先卸载原版再安装。
+          files: app/build/outputs/signed-apk/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

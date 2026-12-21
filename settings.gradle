@@ -9,7 +9,7 @@ pluginManagement {
         maven {
             url ="https://maven.pkg.github.com/aquamarine5/stackbricks-gradle-plugin"
             credentials {
-                username = "aquamarine5"
+                username = System.getenv("GHP_ACTOR") ?: "aquamarine5"
                 password = System.getenv("GHP_TOKEN")
             }
             content{
@@ -37,7 +37,7 @@ dependencyResolutionManagement {
         maven {
             url ="https://maven.pkg.github.com/aquamarine5/Stackbricks"
             credentials {
-                username = "aquamarine5"
+                username = System.getenv("GHP_ACTOR") ?: "aquamarine5"
                 password = System.getenv("GHP_TOKEN")
             }
             content{

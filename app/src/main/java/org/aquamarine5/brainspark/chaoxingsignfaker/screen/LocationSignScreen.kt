@@ -41,8 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.baidu.mapapi.model.CoordUtil
 import com.baidu.mapapi.model.LatLng
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,7 +53,6 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingCourseHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingFaceHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpClient
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpRequesterPool
-import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingSignHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerParams
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CenterCircularProgressIndicator
@@ -69,7 +68,6 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.components.SaveFaceImagesDia
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SaveFavoriteLocationDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignOutRedirectTips
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignPotentialWarningTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SponsorPopupDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.cloneSessionGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.httpClientGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.toChaoxingLocation
@@ -87,6 +85,7 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.signer.ChaoxingLocationSigne
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingUploadedFaceInformation
 import org.aquamarine5.brainspark.chaoxingsignfaker.signer.ChaoxingSignHandler
 import org.aquamarine5.brainspark.chaoxingsignfaker.signer.ChaoxingSigner
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingPlaceSearchHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingPredictableException
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.FaceRecognitionImageStatus
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalSnackbarHostState
@@ -152,10 +151,6 @@ fun LocationSignScreen(
             destination
         )
     }
-    var isSponsor by remember { mutableStateOf(false) }
-    if (isSponsor) {
-        SponsorPopupDialog()
-    }
     var captchaValidateParams by remember {
         mutableStateOf<CaptchaHandlerParams<ChaoxingLocationSigner>>(
             null
@@ -183,10 +178,21 @@ fun LocationSignScreen(
         context.chaoxingDataStore.data.first().let {
             isDisplayFaceRecognitionImageNewFeatureTips.value =
                 !it.learntTooltips.saveFaceRecognitionImagesToLocal
-            if (it.containsClassSelectedLocation(destination.classId)) {
-                selectedLocation =
-                    it.getClassSelectedLocationOrThrow(destination.classId)
-                        .toChaoxingLocationSignEntity()
+            when {
+                it.preferences.preferredLocationMode == ChaoxingPlaceSearchHelper.LOCATION_MODE_CURRENT_GPS -> {
+                    selectedLocation = null
+                }
+
+                it.preferences.preferredLocationMode == ChaoxingPlaceSearchHelper.LOCATION_MODE_PREFERRED &&
+                    it.hasPreferredLocation() -> {
+                    selectedLocation = it.preferredLocation.toChaoxingLocationSignEntity()
+                }
+
+                it.containsClassSelectedLocation(destination.classId) -> {
+                    selectedLocation =
+                        it.getClassSelectedLocationOrThrow(destination.classId)
+                            .toChaoxingLocationSignEntity()
+                }
             }
         }
         isFetchedFailure = runCatching {
@@ -208,8 +214,9 @@ fun LocationSignScreen(
             }
             signInfo = data.first
             signoffData = data.second
-        }.onFailure {
-            it.snackbarReport(
+        }.onFailure { throwable ->
+            if (throwable is CancellationException) throw throwable
+            throwable.snackbarReport(
                 snackbarHost,
                 coroutineScope,
                 "获取签到信息失败",
@@ -286,8 +293,7 @@ fun LocationSignScreen(
                     }
                     val userSelections = remember { mutableStateListOf(isSignForOther.not()) }
                     var isFaceImageCaptured by remember { mutableStateOf(false) }
-                    var showFaceSaveDialog by remember { mutableStateOf(false) }
-                    var sponsorPendingAfterFaceSave by remember { mutableStateOf(false) }
+                    var isShowFaceSaveDialog by remember { mutableStateOf(false) }
                     var signedLocation by remember {
                         mutableStateOf<ChaoxingLocationSignEntity?>(
                             null
@@ -304,19 +310,12 @@ fun LocationSignScreen(
                             )
                         }
                     }
-                    if (showFaceSaveDialog) {
+                    if (isShowFaceSaveDialog) {
                         SaveFaceImagesDialog(
                             faceRecognitionData,
                             otherUserSessionForSignList
                         ) {
-                            if (sponsorPendingAfterFaceSave) {
-                                coroutineScope.launch {
-                                    delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                    isSponsor = true
-                                    sponsorPendingAfterFaceSave = false
-                                }
-                            }
-                            showFaceSaveDialog = false
+                            isShowFaceSaveDialog = false
                         }
                     }
                     val signHandler = remember(isFaceRequired) {
@@ -531,13 +530,7 @@ fun LocationSignScreen(
                                         }
                                     }
                                     if (faceRecognitionData.newImagePhones.isNotEmpty()) {
-                                        sponsorPendingAfterFaceSave = true
-                                        showFaceSaveDialog = true
-                                    } else {
-                                        coroutineScope.launch {
-                                            delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                            isSponsor = true
-                                        }
+                                        isShowFaceSaveDialog = true
                                     }
                                 }
                             },

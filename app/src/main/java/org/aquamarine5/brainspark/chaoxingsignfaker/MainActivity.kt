@@ -306,7 +306,8 @@ class MainActivity : ComponentActivity() {
                                 mutableStateOf(
                                     listOf(
                                         WelcomeDestination::class,
-                                        LoginDestination::class
+                                        LoginDestination::class,
+                                        FavoriteLocationSettingDestination::class
                                     ).any { currentDestination?.hasRoute(it) ?: false }.not()
                                 )
                             }
@@ -710,6 +711,10 @@ class MainActivity : ComponentActivity() {
                                                                     it
                                                                 )
                                                             )
+                                                        }, navToFavoriteLocationSetting = {
+                                                            navController.navigate(
+                                                                FavoriteLocationSettingDestination
+                                                            )
                                                         })
                                                 }
                                                 composable<GroupDetailDestination>(
@@ -877,36 +882,37 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     )
                                                 }
-                                                composable<FavoriteLocationSettingDestination>(
-                                                    enterTransition = {
-                                                        slideInHorizontally(
-                                                            initialOffsetX = { it },
-                                                            animationSpec = tween(300)
-                                                        )
-                                                    },
-                                                    exitTransition = {
-                                                        slideOutHorizontally(
-                                                            animationSpec = tween(300),
-                                                            targetOffsetX = { -it }
-                                                        )
-                                                    },
-                                                    popEnterTransition = {
-                                                        slideInHorizontally(
-                                                            initialOffsetX = { -it },
-                                                            animationSpec = tween(300)
-                                                        )
-                                                    },
-                                                    popExitTransition = {
-                                                        slideOutHorizontally(
-                                                            animationSpec = tween(400),
-                                                            targetOffsetX = { (it * 1.5).toInt() }
-                                                        )
-                                                    }
-                                                ) {
-                                                    FavoriteLocationSettingComponent(
-                                                        modifier = Modifier.fillMaxSize()
+                                            }
+
+                                            composable<FavoriteLocationSettingDestination>(
+                                                enterTransition = {
+                                                    slideInHorizontally(
+                                                        initialOffsetX = { it },
+                                                        animationSpec = tween(300)
+                                                    )
+                                                },
+                                                exitTransition = {
+                                                    slideOutHorizontally(
+                                                        animationSpec = tween(300),
+                                                        targetOffsetX = { -it }
+                                                    )
+                                                },
+                                                popEnterTransition = {
+                                                    slideInHorizontally(
+                                                        initialOffsetX = { -it },
+                                                        animationSpec = tween(300)
+                                                    )
+                                                },
+                                                popExitTransition = {
+                                                    slideOutHorizontally(
+                                                        animationSpec = tween(400),
+                                                        targetOffsetX = { (it * 1.5).toInt() }
                                                     )
                                                 }
+                                            ) {
+                                                FavoriteLocationSettingComponent(
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
                                             }
 
 

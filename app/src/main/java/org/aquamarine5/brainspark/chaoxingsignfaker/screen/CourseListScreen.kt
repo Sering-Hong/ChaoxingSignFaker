@@ -18,10 +18,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,17 +36,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,18 +68,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -107,11 +100,10 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingSignHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.BlockedContent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CenterCircularProgressIndicator
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CourseInfoColumnCard
+import org.aquamarine5.brainspark.chaoxingsignfaker.components.HomeLocationCard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NetworkExceptionComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.NewFeatureTipsCard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.QRCodeScanComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SnackbarAlertDialog
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SponsorAlertDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingCourseClass
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingCourseEntity
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingGroupSignActivityEntity
@@ -164,6 +156,7 @@ fun CourseListScreen(
     navToSignActivityDestination: (SignDestination) -> Unit,
     navToLoginDestination: () -> Unit,
     navToGroupDestination: (isCloneSession: Boolean) -> Unit,
+    navToFavoriteLocationSetting: () -> Unit = {}
 ) {
     val imageLoader = LocalImageLoader.current
     val activeClient = ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
@@ -187,90 +180,11 @@ fun CourseListScreen(
     val activityTimeFormatter = remember {
         DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
     }
-    val isCaptchaAutoResolveLearntTooltip = rememberSaveable { mutableStateOf(false) }
     var isQRCodeScanning by remember { mutableStateOf(false) }
     var isChaoxingAppUiStyle by remember { mutableStateOf(false) }
-    var isShowIsFreeSoftwareDialog by remember { mutableStateOf(false) }
-    var isShowSponsorDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         context.chaoxingDataStore.data.first().preferences.let {
             isChaoxingAppUiStyle = it.isChaoxingAppUiStyle
-            isShowIsFreeSoftwareDialog = !it.alreadyShowIsFreeSoftwareDialog
-        }
-    }
-    fun markIsFreeSoftwareDialogShown() {
-        coroutineScope.launch(Dispatchers.IO) {
-            runCatching {
-                context.chaoxingDataStore.updateData {
-                    it.toBuilder().setPreferences(
-                        it.preferences.toBuilder()
-                            .setAlreadyShowIsFreeSoftwareDialog(true)
-                            .build()
-                    ).build()
-                }
-            }.onFailure { throwable ->
-                if (throwable is CancellationException) throw throwable
-                throwable.sentryReport()
-            }
-        }
-    }
-    if (isShowIsFreeSoftwareDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                markIsFreeSoftwareDialogShown()
-                isShowIsFreeSoftwareDialog = false
-            },
-            icon = {
-                Icon(
-                    painterResource(R.drawable.ic_lightbulb),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(40.dp)
-                )
-            },
-            title = {
-                Text("随地大小签是免费软件")
-            },
-            text = {
-                Text(buildAnnotatedString {
-                    append("随地大小签是一个免费软件，获取和使用此软件不会收取任何费用，仅支持对作者进行赞赏，且不会在任何平台进行推广或索要钱财，并在Github上以AGPL-3.0协议进行开源，您可以点击")
-                    withLink(LinkAnnotation.Url("https://github.com/aquamarine5/ChaoxingSignFaker")) {
-                        withStyle(
-                            SpanStyle(
-                                color = MaterialTheme.colorScheme.primary,
-                                textDecoration = TextDecoration.Underline
-                            )
-                        ) {
-                            append("https://github.com/aquamarine5/ChaoxingSignFaker")
-                        }
-                    }
-                    append("跳转。")
-                })
-            },
-            confirmButton = {
-                Button(onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    markIsFreeSoftwareDialogShown()
-                    isShowIsFreeSoftwareDialog = false
-                    isShowSponsorDialog = true
-                }) {
-                    Text("去赞赏一笔")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    markIsFreeSoftwareDialogShown()
-                    isShowIsFreeSoftwareDialog = false
-                }) {
-                    Text("知道了")
-                }
-            }
-        )
-    }
-    if (isShowSponsorDialog) {
-        SponsorAlertDialog {
-            isShowSponsorDialog = false
         }
     }
     val isQRCodeScanPause = remember { mutableStateOf(false) }
@@ -353,8 +267,6 @@ fun CourseListScreen(
                             }
                         }
                     } //TODO: Recommend preferred class
-                    isCaptchaAutoResolveLearntTooltip.value =
-                        !datastoreData.learntTooltips.sliderCaptchaAutoResolveByModel
                     preferredClassIds.addAll(
                         datastoreData.preferClassIdList.reversed()
                     )
@@ -489,6 +401,8 @@ fun CourseListScreen(
         SideEffect(newestVersionData) {
             onNewVersionAvailable()
         }
+    }
+    if (newestVersionData != null && isForceInstall) {
         SnackbarAlertDialog(onDismissRequest = {
             if (isForceInstall) {
                 Toast.makeText(context, "必须更新应用", Toast.LENGTH_SHORT).show()
@@ -718,168 +632,123 @@ fun CourseListScreen(
                                 }
                                 LazyColumn {
                                     item {
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
                                     }
                                     item {
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    hapticFeedback.performHapticFeedback(
-                                                        HapticFeedbackType.ContextClick
-                                                    )
-                                                    navToGroupDestination(destination.isCloneSession)
-                                                },
-                                                shape = RoundedCornerShape(18.dp),
+                                            Text(
+                                                "课程",
+                                                fontSize = 20.sp,
+                                                fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.weight(1f)
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.ic_users_round),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(24.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    Text(
-                                                        "从群聊列表\n查找签到",
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        textAlign = TextAlign.Center,
-                                                        autoSize = TextAutoSize.StepBased(
-                                                            minFontSize = 10.sp,
-                                                            maxFontSize = 14.sp
-                                                        ),
-                                                        lineHeight = 15.sp
-                                                    )
-                                                }
-                                            }
-                                            OutlinedButton(
-                                                onClick = {
-                                                    hapticFeedback.performHapticFeedback(
-                                                        HapticFeedbackType.ContextClick
-                                                    )
-                                                    isQRCodeScanPause.value = false
-                                                    isQRCodeResolving.value = false
-                                                    isQRCodeScanning = true
-                                                },
-                                                shape = RoundedCornerShape(18.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        hapticFeedback.performHapticFeedback(
+                                                            HapticFeedbackType.ContextClick
+                                                        )
+                                                        isQRCodeScanPause.value = false
+                                                        isQRCodeResolving.value = false
+                                                        isQRCodeScanning = true
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(
+                                                        horizontal = 12.dp,
+                                                        vertical = 6.dp
+                                                    ),
+                                                    modifier = Modifier.height(36.dp)
                                                 ) {
                                                     Icon(
                                                         painter = painterResource(R.drawable.ic_scan_qr_code),
                                                         contentDescription = null,
-                                                        modifier = Modifier.size(24.dp)
+                                                        modifier = Modifier.size(16.dp)
                                                     )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    Text(
-                                                        "扫描签到二维码\n快速跳转",
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        textAlign = TextAlign.Center,
-                                                        autoSize = TextAutoSize.StepBased(
-                                                            minFontSize = 10.sp,
-                                                            maxFontSize = 14.sp
-                                                        ),
-                                                        lineHeight = 15.sp
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("扫码", fontSize = 13.sp)
+                                                }
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        hapticFeedback.performHapticFeedback(
+                                                            HapticFeedbackType.ContextClick
+                                                        )
+                                                        navToGroupDestination(destination.isCloneSession)
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(
+                                                        horizontal = 12.dp,
+                                                        vertical = 6.dp
+                                                    ),
+                                                    modifier = Modifier.height(36.dp)
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_users_round),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("群聊", fontSize = 13.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    item {
+                                        HomeLocationCard(
+                                            onOpenMapManager = navToFavoriteLocationSetting
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                    }
+                                    item {
+                                        val activePromptItems = remember(
+                                            imSignReminders,
+                                            lessonSignActivities
+                                        ) {
+                                            buildList {
+                                                imSignReminders?.forEach { item ->
+                                                    add(
+                                                        SignActivityPromptItem(
+                                                            item.courseName,
+                                                            item.startTimeTitle,
+                                                            item.title,
+                                                            ChaoxingSignHelper.getPredictedSignIconRes(
+                                                                item.activeTypeName
+                                                            ),
+                                                            item.signDestination
+                                                        )
+                                                    )
+                                                }
+                                                lessonSignActivities?.forEach { item ->
+                                                    add(
+                                                        SignActivityPromptItem(
+                                                            item.className,
+                                                            activityTimeFormatter.format(
+                                                                Instant.ofEpochMilli(item.startTime)
+                                                            ),
+                                                            item.activityName,
+                                                            null,
+                                                            item.destination
+                                                        )
                                                     )
                                                 }
                                             }
                                         }
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                    }
-                                    item {
                                         AnimatedVisibility(
-                                            imSignReminders?.isNotEmpty() == true,
+                                            activePromptItems.isNotEmpty(),
                                             enter = fadeIn() + slideInVertically(),
-                                            modifier = Modifier.padding(bottom = 8.dp)
+                                            modifier = Modifier.padding(bottom = 10.dp)
                                         ) {
                                             SignActivityPromptCard(
-                                                title = "根据 IM 实时通知发现的签到提醒：",
-                                                items = imSignReminders?.map { item ->
-                                                    SignActivityPromptItem(
-                                                        item.courseName,
-                                                        item.startTimeTitle,
-                                                        item.title,
-                                                        ChaoxingSignHelper.getPredictedSignIconRes(
-                                                            item.activeTypeName
-                                                        ),
-                                                        item.signDestination
-                                                    )
-                                                } ?: emptyList(),
+                                                items = activePromptItems,
                                                 onNavigateToSignActivity = navToSignActivityDestination
                                             )
-                                        }
-                                    }
-                                    item {
-                                        AnimatedVisibility(
-                                            lessonSignActivities?.isNotEmpty() == true,
-                                            enter = fadeIn() + slideInVertically(),
-                                            modifier = Modifier.padding(bottom = 8.dp)
-                                        ) {
-                                            SignActivityPromptCard(
-                                                title = "根据当前课表推断的签到事件：",
-                                                items = lessonSignActivities?.map { item ->
-                                                    SignActivityPromptItem(
-                                                        item.className,
-                                                        activityTimeFormatter.format(
-                                                            Instant.ofEpochMilli(item.startTime)
-                                                        ),
-                                                        item.activityName,
-                                                        null,
-                                                        item.destination
-                                                    )
-                                                } ?: emptyList(),
-                                                onNavigateToSignActivity = navToSignActivityDestination
-                                            )
-                                        }
-                                    }
-                                    item {
-                                        NewFeatureTipsCard(
-                                            isCaptchaAutoResolveLearntTooltip,
-                                            tipsContent = {
-                                                val brainIconId = "brain_icon"
-                                                Text(
-                                                    buildAnnotatedString {
-                                                        append("现在验证码会通过内置的识别模型自动滑动完成了，自动完成的验证码会以")
-                                                        appendInlineContent(
-                                                            brainIconId,
-                                                            "[模型自动识别]"
-                                                        )
-                                                        append("显示，感谢 @0x77786d 提供的模型支持。")
-                                                    },
-                                                    inlineContent = mapOf(
-                                                        brainIconId to InlineTextContent(
-                                                            Placeholder(
-                                                                width = 16.sp,
-                                                                height = 16.sp,
-                                                                placeholderVerticalAlign = PlaceholderVerticalAlign.Center
-                                                            )
-                                                        ) {
-                                                            Icon(
-                                                                painterResource(R.drawable.ic_brain_circuit),
-                                                                contentDescription = "模型自动识别"
-                                                            )
-                                                        }
-                                                    ),
-                                                    fontSize = 14.sp,
-                                                    lineHeight = 16.sp
-                                                )
-                                            }
-                                        ) {
-                                            context.chaoxingDataStore.updateData {
-                                                it.toBuilder()
-                                                    .setLearntTooltips(
-                                                        it.learntTooltips.toBuilder()
-                                                            .setSliderCaptchaAutoResolveByModel(
-                                                                true
-                                                            ).build()
-                                                    ).build()
-                                            }
                                         }
                                     }
                                     stickyHeader(key = "course_search") {
@@ -893,7 +762,7 @@ fun CourseListScreen(
                                                     onValueChange = { searchQuery = it },
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .padding(top = 4.dp, bottom = 3.dp),
+                                                        .padding(top = 2.dp, bottom = 4.dp),
                                                     placeholder = { Text("搜索课程名称 / 老师 / 学校") },
                                                     leadingIcon = {
                                                         Icon(
@@ -917,7 +786,7 @@ fun CourseListScreen(
                                                         }
                                                     },
                                                     singleLine = true,
-                                                    shape = RoundedCornerShape(18.dp)
+                                                    shape = RoundedCornerShape(14.dp)
                                                 )
                                             }
                                         }
@@ -1173,7 +1042,6 @@ private data class SignActivityPromptItem(
 
 @Composable
 private fun SignActivityPromptCard(
-    title: String,
     items: List<SignActivityPromptItem>,
     onNavigateToSignActivity: (SignDestination) -> Unit,
     modifier: Modifier = Modifier
@@ -1181,116 +1049,91 @@ private fun SignActivityPromptCard(
     val hapticFeedback = LocalHapticFeedback.current
     val snackbarHost = LocalSnackbarHostState.current
     val coroutineScope = rememberCoroutineScope()
-    Card(
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+        border = BorderStroke(
+            0.5.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        ),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items.forEach { item ->
+            Text(
+                "当前可签到",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            items.forEachIndexed { index, item ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp, 8.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(
                         item.iconRes?.let { painterResource(it) }
                             ?: painterResource(R.drawable.ic_lightbulb),
-                        null,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .padding(2.dp)
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 12.dp)
-                    ) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            title,
+                            item.className,
                             fontSize = 14.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.Bold
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            buildAnnotatedString {
-                                withStyle(
-                                    SpanStyle(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                ) {
-                                    append(item.className)
-                                }
-                                append(" 在 ")
-                                withStyle(
-                                    SpanStyle(
-                                        fontFamily = FontGilroy
-                                    )
-                                ) {
-                                    append(item.timeText)
-                                }
-                                append(" 的 ")
-                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                                    append(item.activityName)
-                                }
-                            },
-                            fontSize = 14.sp,
-                            lineHeight = 17.sp,
-                            style = TextStyle.Default.copy(
-                                lineBreak = LineBreak(
-                                    strategy = LineBreak.Strategy.HighQuality,
-                                    strictness = LineBreak.Strictness.Strict,
-                                    wordBreak = LineBreak.WordBreak.Default
-                                )
+                            "${item.activityName} · ${item.timeText}",
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(
+                                HapticFeedbackType.ContextClick
                             )
-                        )
-                        Button(
-                            onClick = {
-                                hapticFeedback.performHapticFeedback(
-                                    HapticFeedbackType.ContextClick
-                                )
-                                coroutineScope.launch {
-                                    runCatching { item.destination.await() }
-                                        .onSuccess {
-                                            onNavigateToSignActivity(it)
-                                        }
-                                        .onFailure {
-                                            it.snackbarReport(
-                                                snackbarHost,
-                                                coroutineScope,
-                                                "获取签到活动信息失败",
-                                                hapticFeedback
-                                            )
-                                        }
-                                }
-                            },
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(
-                                    painter = painterResource(
-                                        R.drawable.ic_clipboard_pen_line
-                                    ),
-                                    null,
-                                    modifier = Modifier.size(
-                                        18.dp
-                                    )
-                                )
-                                Spacer(
-                                    modifier = Modifier.width(
-                                        10.dp
-                                    )
-                                )
-                                Text("前往签到")
+                            coroutineScope.launch {
+                                runCatching { item.destination.await() }
+                                    .onSuccess {
+                                        onNavigateToSignActivity(it)
+                                    }
+                                    .onFailure { throwable ->
+                                        if (throwable is CancellationException) throw throwable
+                                        throwable.snackbarReport(
+                                            snackbarHost,
+                                            coroutineScope,
+                                            "获取签到活动信息失败",
+                                            hapticFeedback
+                                        )
+                                    }
                             }
-                        }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("签到", fontSize = 12.sp)
                     }
                 }
             }

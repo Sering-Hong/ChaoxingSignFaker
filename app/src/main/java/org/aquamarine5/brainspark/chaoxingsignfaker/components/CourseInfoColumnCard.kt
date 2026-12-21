@@ -8,7 +8,7 @@ package org.aquamarine5.brainspark.chaoxingsignfaker.components
 
 import android.util.Log
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +41,6 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import org.aquamarine5.brainspark.chaoxingsignfaker.R
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingCourseEntity
-import org.aquamarine5.brainspark.chaoxingsignfaker.ui.theme.getLowAttentionGrayColor
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.isDevelopedMode
 
 @Composable
@@ -52,14 +53,21 @@ fun CourseInfoColumnCard(
     onPreferredResort: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
-    Button(
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            0.5.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .then(modifier)
     ) {
-        Column {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Start,
@@ -68,24 +76,27 @@ fun CourseInfoColumnCard(
                 AsyncImage(
                     remember(course) { course.imageUrl.replace("http://", "https://") },
                     imageLoader = imageLoader,
-                    contentScale = ContentScale.FillHeight,
+                    contentScale = ContentScale.Crop,
                     contentDescription = null,
                     modifier = Modifier
-                        .size(55.dp)
-                        .clip(
-                            RoundedCornerShape(3.dp)
-                        ),
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(8.dp)),
                     onError = {
                         Log.w("CourseInfoColumnCard", "Error loading image: ${it.result}")
                     }
                 )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(horizontalAlignment = Alignment.Start, modifier = Modifier.weight(1f)) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             remember(course) { course.courseName.replace("\n", "") },
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -95,45 +106,53 @@ fun CourseInfoColumnCard(
                                 "(x$mergedCount)",
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
-                                color = getLowAttentionGrayColor(),
-                                modifier = Modifier.padding(start = 2.dp)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp)
                             )
                         }
                     }
-                    if (!course.teacherName.isNullOrBlank()) {
-                        Text(
-                            remember(course) { course.teacherName.replace("\n", "") },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    val subtitle = remember(course) {
+                        listOfNotNull(
+                            course.teacherName?.replace("\n", "")?.trim()?.takeIf { it.isNotEmpty() },
+                            course.schools?.replace("\n", "")?.trim()?.takeIf { it.isNotEmpty() }
+                        ).joinToString(" · ")
                     }
-                    if (!course.schools.isNullOrBlank()) {
+                    if (subtitle.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            remember(course) { course.schools.replace("\n", "") },
+                            subtitle,
                             fontSize = 12.sp,
-                            maxLines = 2,
+                            lineHeight = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 val animTint by animateColorAsState(
                     targetValue = if (course.isPreferred.value) {
-                        Color.Yellow
+                        Color(0xFFF59E0B)
                     } else {
-                        Color.Gray
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                     }
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    painterResource(R.drawable.ic_star_fill),
-                    null,
-                    tint = animTint,
-                    modifier = Modifier.clickable {
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(
+                    onClick = {
                         course.isPreferred.value = !course.isPreferred.value
                         onPreferredResort(course.isPreferred.value)
-                    })
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_star_fill),
+                        contentDescription = null,
+                        tint = animTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            if (isDevelopedMode)
+            if (isDevelopedMode) {
                 Text(
                     remember(course, mergedClassIds) {
                         if (mergedClassIds != null && mergedClassIds.size > 1) {
@@ -143,11 +162,11 @@ fun CourseInfoColumnCard(
                         }
                     },
                     fontSize = 10.sp,
-                    lineHeight = 10.sp,
-                    color = Color.Gray,
+                    lineHeight = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
-
+            }
         }
     }
     Spacer(modifier = Modifier.height(8.dp))
