@@ -173,7 +173,6 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingOtherUserHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CameraComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CommonCardTip
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.FacePhotoControlComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.NewFeatureTipsCard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.QRCodeScanComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.RequireLoginAlertDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SnackbarAlertDialog
@@ -389,8 +388,6 @@ fun OtherUserScreen(
     var inspectedFacePhotoObjectId by remember { mutableStateOf<String?>(null) }
     val otherUserSessions = remember { mutableStateListOf<ChaoxingOtherUserSession>() }
     var qrCode by remember { mutableStateOf<Bitmap?>(null) }
-    val isTooltipShowed = remember { mutableStateOf(false) }
-    val isConsistentDeviceCodeTooltipShowed = remember { mutableStateOf(false) }
     var isConsistentDeviceCodeDialogVisible by remember { mutableStateOf(false) }
     var isIgnoreConsistentDeviceCodeComponents by remember { mutableStateOf(false) }
     val tagsEntityList = remember { mutableStateListOf<OtherUserTagType>() }
@@ -452,9 +449,6 @@ fun OtherUserScreen(
                     }))
                 }
             })
-            isTooltipShowed.value = !datastore.learntTooltips.supportCloneOtherUserSession
-            isConsistentDeviceCodeTooltipShowed.value =
-                !datastore.learntTooltips.supportConsistentDeviceCodeInOtherSession
             isIgnoreConsistentDeviceCodeComponents =
                 datastore.preferences.isIgnoreAllConsistentDeviceCodeComponents
             isLocalSharedEntityReady = ChaoxingOtherUserHelper.checkSharedEntity(datastore)
@@ -2466,37 +2460,6 @@ fun OtherUserScreen(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            NewFeatureTipsCard(
-                isConsistentDeviceCodeTooltipShowed,
-                tipsText = "现在支持给代签用户绑定统一的设备码，在绑定后进行代签时教师端不会被学习通检测出\"更换了签到设备\"。",
-                modifier = Modifier.padding(6.dp, 0.dp),
-                isAnimated = false,
-                trailingAction = {
-                    IconButton(
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            isConsistentDeviceCodeDialogVisible = true
-                        },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_circle_question_mark),
-                            contentDescription = "设备码说明",
-                            tint = Color.Gray,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            ) {
-                context.chaoxingDataStore.updateData {
-                    it.toBuilder()
-                        .setLearntTooltips(
-                            it.learntTooltips.toBuilder()
-                                .setSupportConsistentDeviceCodeInOtherSession(true)
-                                .build()
-                        ).build()
-                }
-            }
             if (isConsistentDeviceCodeDialogVisible) {
                 ConsistentDeviceCodeHelpDialog(
                     isIgnoreAllConsistentDeviceCodeComponents = isIgnoreConsistentDeviceCodeComponents,
@@ -2846,46 +2809,6 @@ fun OtherUserScreen(
                 } else {
                     Spacer(modifier = Modifier.height(4.dp))
                     val mutex = remember { Mutex() }
-                    NewFeatureTipsCard(
-                        isTooltipShowed,
-                        tipsContent = {
-                            val cloneIconId = "clone_icon"
-                            Text(
-                                buildAnnotatedString {
-                                    append("现在可以点击")
-                                    appendInlineContent(cloneIconId, "[克隆登录]")
-                                    append("克隆登录其他人的账号，来给其他人代签你没有的课程。")
-                                },
-                                inlineContent = mapOf(
-                                    cloneIconId to InlineTextContent(
-                                        Placeholder(
-                                            width = 16.sp,
-                                            height = 16.sp,
-                                            placeholderVerticalAlign = PlaceholderVerticalAlign.Center
-                                        )
-                                    ) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_user_left_arrow),
-                                            contentDescription = "克隆登录"
-                                        )
-                                    }
-                                ),
-                                fontSize = 14.sp,
-                                lineHeight = 16.sp
-                            )
-                        },
-                        modifier = Modifier.padding(8.dp, 0.dp)
-                    ) {
-                        context.chaoxingDataStore.updateData {
-                            it.toBuilder()
-                                .setLearntTooltips(
-                                    it.learntTooltips.toBuilder()
-                                        .setSupportCloneOtherUserSession(
-                                            true
-                                        ).build()
-                                ).build()
-                        }
-                    }
 
                     ReorderableColumn(list = otherUserSessions.toList(), onMove = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)

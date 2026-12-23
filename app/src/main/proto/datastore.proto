@@ -43,6 +43,7 @@ message ChaoxingSignFakerDataStore{
   uint64 lastUpdateIMGroupClassTimestamp = 34;
   ChaoxingLocation preferredLocation = 35;
   repeated string recentLocationSearches = 36;
+  map<string, ChaoxingLocation> roomRememberedLocation = 37;
 }
 
 message ChaoxingIMGroupClass{
@@ -94,6 +95,10 @@ message Preferences{
   bool isChaoxingAppUiStyle = 10;
   bool alreadyShowIsFreeSoftwareDialog = 11;
   uint32 preferredLocationMode = 12;
+  bool isSignNotificationEnabled = 13;
+  bool isAutoMatchLessonLocation = 14;
+  bool isAutoFavoriteLessonLocation = 15;
+  bool isQuickSkipMapWhenRoomKnown = 16;
 }
 
 message ChaoxingCourseClass{

@@ -6,6 +6,8 @@
 
 package org.aquamarine5.brainspark.chaoxingsignfaker.screen
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -33,11 +35,14 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -60,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -80,7 +86,6 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.R
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingCourseHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpClient
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpRequesterPool
-import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingSignHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerParams
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CenterCircularProgressIndicator
@@ -88,11 +93,8 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.components.CommonCardTip
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.GetLocationComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NetworkExceptionComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NotReadyToSignNoticeComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.OldSignVersionWarningTips
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.OtherUserSelectorComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignOutRedirectTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignPotentialWarningTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SponsorPopupDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.cloneSessionGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.httpClientGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.toChaoxingLocationSignEntity
@@ -172,11 +174,7 @@ fun PasswordSignScreen(
             destination
         )
     }
-    var isSponsor by remember { mutableStateOf(false) }
     var numberCount by remember { mutableIntStateOf(-1) }
-    if (isSponsor) {
-        SponsorPopupDialog()
-    }
     var captchaValidateParams by remember {
         mutableStateOf<CaptchaHandlerParams<ChaoxingPasswordSigner>>(
             null
@@ -276,14 +274,6 @@ fun PasswordSignScreen(
                                 signActivityStatus = ChaoxingSignActivityStatus.READY_TO_SIGN
                             }, isExpiredSign = c == ChaoxingSignActivityStatus.EXPIRED
                         ) { navToCourseDetailDestination() }
-
-                        if (destination.startTime != null)
-                            SignPotentialWarningTips(
-                                destination.startTime,
-                                destination.endTime,
-                                destination.isLate,
-                                isPadding = true
-                            )
                     }
                 } else if (c == ChaoxingSignActivityStatus.READY_TO_SIGN) {
                     val isSigning = remember { mutableStateOf(false) }
@@ -410,14 +400,8 @@ fun PasswordSignScreen(
                                     locationData = it
                                 }
                             },
-                            onAllSigningFinished = { isSuccessful ->
+                            onAllSigningFinished = { _ ->
                                 isSigning.value = false
-                                if (isSuccessful) {
-                                    coroutineScope.launch {
-                                        delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                        isSponsor = true
-                                    }
-                                }
                             })
                     }
                     Box(
@@ -433,20 +417,12 @@ fun PasswordSignScreen(
                                 userSelections = userSelections,
                                 isSigning = isSigning,
                                 prefixTipsContent = {
-                                    if (destination.isOldSignVersion)
-                                        OldSignVersionWarningTips()
                                     if (signoffData != null)
                                         SignOutRedirectTips(
                                             signoffData!!
                                         ) {
                                             navToOtherSign(it)
                                         }
-                                    if (destination.startTime != null)
-                                        SignPotentialWarningTips(
-                                            destination.startTime,
-                                            destination.endTime,
-                                            destination.isLate
-                                        )
                                 }, onRetrySignAction = { index, session, bypassChecking ->
                                     signHandler.retryOtherUserSigning(
                                         session,
@@ -547,6 +523,78 @@ fun PasswordSignScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     modifier = Modifier.padding(0.dp, 6.dp)
                                                 )
+                                                var clipboardSignCode by remember { mutableStateOf<String?>(null) }
+                                                LaunchedEffect(numberCount) {
+                                                    if (numberCount > 0) {
+                                                        clipboardSignCode = extractClipboardSignCode(
+                                                            context,
+                                                            numberCount
+                                                        )
+                                                    }
+                                                }
+                                                if (isCheckingSuccess != true) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(bottom = 8.dp),
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        clipboardSignCode?.let { detectedCode ->
+                                                            AssistChip(
+                                                                onClick = {
+                                                                    hapticFeedback.performHapticFeedback(
+                                                                        HapticFeedbackType.ContextClick
+                                                                    )
+                                                                    textState.setTextAndPlaceCursorAtEnd(
+                                                                        detectedCode
+                                                                    )
+                                                                },
+                                                                label = {
+                                                                    Text(
+                                                                        "填入剪贴板：$detectedCode",
+                                                                        fontSize = 12.sp
+                                                                    )
+                                                                },
+                                                                leadingIcon = {
+                                                                    Icon(
+                                                                        painterResource(R.drawable.ic_clipboard_check),
+                                                                        contentDescription = null,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                }
+                                                            )
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                        }
+                                                        TextButton(
+                                                            onClick = {
+                                                                hapticFeedback.performHapticFeedback(
+                                                                    HapticFeedbackType.ContextClick
+                                                                )
+                                                                val extracted = extractClipboardSignCode(
+                                                                    context,
+                                                                    numberCount
+                                                                )
+                                                                clipboardSignCode = extracted
+                                                                if (extracted != null) {
+                                                                    textState.setTextAndPlaceCursorAtEnd(
+                                                                        extracted
+                                                                    )
+                                                                } else {
+                                                                    coroutineScope.launch {
+                                                                        snackbarHost.currentSnackbarData?.dismiss()
+                                                                        snackbarHost.showSnackbar(
+                                                                            "剪贴板中未检测到 4~6 位数字签到码",
+                                                                            withDismissAction = true
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        ) {
+                                                            Text("从剪贴板填入", fontSize = 12.sp)
+                                                        }
+                                                    }
+                                                }
                                                 LaunchedEffect(text) {
                                                     if (text.length == numberCount) {
                                                         runCatching {
@@ -784,5 +832,30 @@ fun PasswordSignScreen(
                 }
             }
         }
+    }
+}
+
+private val CLIPBOARD_CODE_FALLBACK_REGEX = Regex("(?<!\\d)\\d{4,6}(?!\\d)")
+
+private fun extractClipboardSignCode(context: Context, expectedLength: Int): String? {
+    val rawText = runCatching {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = manager?.primaryClip ?: return@runCatching null
+        if (clip.itemCount <= 0) return@runCatching null
+        clip.getItemAt(0)?.coerceToText(context)?.toString()
+    }.getOrElse { throwable ->
+        if (throwable is CancellationException) throw throwable
+        null
+    } ?: return null
+
+    if (expectedLength in 4..6) {
+        val exactMatch = Regex("(?<!\\d)\\d{$expectedLength}(?!\\d)").find(rawText)?.value
+        if (exactMatch != null) return exactMatch
+    }
+    val fallbackMatch = CLIPBOARD_CODE_FALLBACK_REGEX.find(rawText)?.value ?: return null
+    return if (expectedLength <= 0 || fallbackMatch.length <= expectedLength) {
+        fallbackMatch
+    } else {
+        null
     }
 }

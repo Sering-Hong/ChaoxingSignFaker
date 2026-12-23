@@ -81,7 +81,7 @@ fun updateMarkerTitlesVisibility(
         marker.clearRichViews()
         if (isTitleVisible) {
             marker.titleOptions =
-                markerTitleOptions(marker.extraInfo.getString(MARKER_BUNDLE_LABEL) ?: "收藏点")
+                markerTitleOptions(marker.extraInfo?.getString(MARKER_BUNDLE_LABEL) ?: "收藏点")
         }
     }
     lastSignedLocationMarker?.let { marker ->

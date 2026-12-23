@@ -148,7 +148,7 @@ object ChaoxingPlaceSearchHelper {
             onlineResults.addAll(sugResult.items)
         }
 
-        if (sugResult.isSucceeded && onlineResults.size < 3) {
+        if (!sugResult.isSucceeded || onlineResults.size < 3) {
             val poiResult = searchBaiduPoi(context, query, nearLat, nearLng, cityHint)
             if (poiResult.isSucceeded) {
                 isAnyOnlineSucceeded = true
@@ -202,7 +202,9 @@ object ChaoxingPlaceSearchHelper {
         bdLng: Double
     ): String? {
         if (!Geocoder.isPresent()) return null
+        if (!CoordTransformHelper.isValidCoordinates(bdLat, bdLng)) return null
         val (wgsLat, wgsLng) = CoordTransformHelper.bd09ToWgs84(bdLat, bdLng)
+        if (!CoordTransformHelper.isValidCoordinates(wgsLat, wgsLng)) return null
         return withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -414,7 +416,7 @@ object ChaoxingPlaceSearchHelper {
                             }
                             val items = result.allSuggestions.orEmpty().mapNotNull { info ->
                                 val pt = info.pt ?: return@mapNotNull null
-                                if (!pt.latitude.isFinite() || !pt.longitude.isFinite()) {
+                                if (!CoordTransformHelper.isValidCoordinates(pt.latitude, pt.longitude)) {
                                     return@mapNotNull null
                                 }
                                 val name = info.key?.trim().orEmpty().ifBlank { query }
@@ -517,7 +519,7 @@ object ChaoxingPlaceSearchHelper {
                             }
                             val items = result.allPoi.orEmpty().mapNotNull { poi ->
                                 val location = poi.location ?: return@mapNotNull null
-                                if (!location.latitude.isFinite() || !location.longitude.isFinite()) {
+                                if (!CoordTransformHelper.isValidCoordinates(location.latitude, location.longitude)) {
                                     return@mapNotNull null
                                 }
                                 val name = poi.name?.trim().orEmpty().ifBlank { query }
@@ -639,8 +641,9 @@ object ChaoxingPlaceSearchHelper {
                         val obj = array.getJSONObject(index) ?: continue
                         val wgsLat = obj.getString("lat")?.toDoubleOrNull() ?: continue
                         val wgsLng = obj.getString("lon")?.toDoubleOrNull() ?: continue
-                        if (!wgsLat.isFinite() || !wgsLng.isFinite()) continue
+                        if (!CoordTransformHelper.isValidCoordinates(wgsLat, wgsLng)) continue
                         val (bdLat, bdLng) = CoordTransformHelper.wgs84ToBd09(wgsLat, wgsLng)
+                        if (!CoordTransformHelper.isValidCoordinates(bdLat, bdLng)) continue
                         val displayName = obj.getString("display_name")?.trim().orEmpty()
                         val rawName = obj.getString("name")?.trim().orEmpty()
                         val name = rawName.ifBlank {
@@ -713,8 +716,9 @@ object ChaoxingPlaceSearchHelper {
                         if (coords.size < 2) continue
                         val wgsLng = coords.getDouble(0) ?: continue
                         val wgsLat = coords.getDouble(1) ?: continue
-                        if (!wgsLat.isFinite() || !wgsLng.isFinite()) continue
+                        if (!CoordTransformHelper.isValidCoordinates(wgsLat, wgsLng)) continue
                         val (bdLat, bdLng) = CoordTransformHelper.wgs84ToBd09(wgsLat, wgsLng)
+                        if (!CoordTransformHelper.isValidCoordinates(bdLat, bdLng)) continue
                         val props = feature.getJSONObject("properties")
                         val rawName = props?.getString("name")?.trim().orEmpty()
                         val street = joinDistinctAddressParts(
@@ -765,10 +769,16 @@ object ChaoxingPlaceSearchHelper {
                         ?: return@runCatching ProviderResult(emptyList(), isSucceeded = false)
                     val items = addresses.mapNotNull { addr ->
                         if (!addr.hasLatitude() || !addr.hasLongitude()) return@mapNotNull null
+                        if (!CoordTransformHelper.isValidCoordinates(addr.latitude, addr.longitude)) {
+                            return@mapNotNull null
+                        }
                         val (bdLat, bdLng) = CoordTransformHelper.wgs84ToBd09(
                             addr.latitude,
                             addr.longitude
                         )
+                        if (!CoordTransformHelper.isValidCoordinates(bdLat, bdLng)) {
+                            return@mapNotNull null
+                        }
                         val formattedAddress = formatChineseAddress(addr)
                         val name = addr.featureName?.trim()?.takeIf { it.isNotEmpty() }
                             ?: addr.thoroughfare?.trim()?.takeIf { it.isNotEmpty() }
@@ -904,9 +914,7 @@ object ChaoxingPlaceSearchHelper {
     }
 
     private fun isValidLocation(location: Location): Boolean =
-        location.latitude.isFinite() &&
-            location.longitude.isFinite() &&
-            (location.latitude != 0.0 || location.longitude != 0.0)
+        CoordTransformHelper.isValidCoordinates(location.latitude, location.longitude)
 
     private fun ensureBaiduSdkInitialized(context: Context) {
         runCatching {

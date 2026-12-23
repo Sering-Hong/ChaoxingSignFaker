@@ -70,8 +70,6 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.chaoxingDataStore
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.displaySnackbar
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.sentryReport
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.snackbarReport
-import org.aquamarine5.brainspark.stackbricks.StackbricksComponent
-import org.aquamarine5.brainspark.stackbricks.StackbricksService
 
 @Serializable
 data class LoginDestination(
@@ -81,7 +79,6 @@ data class LoginDestination(
 @Composable
 fun LoginPage(
     destination: LoginDestination,
-    stackbricksService: StackbricksService,
     navToCourseListDestination: () -> Unit
 ) {
     var phoneNumber by remember(destination.failureNetworkRedirectPhoneNumber) {
@@ -238,18 +235,6 @@ fun LoginPage(
                         CustomizeClientCard {
                             retryAutoLogin()
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(R.drawable.ic_info), null)
-                            Text(
-                                "如果登录账号持续出现问题，请尝试更新应用版本。",
-                                modifier = Modifier
-                                    .padding(4.dp, 0.dp)
-                                    .fillMaxWidth()
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        StackbricksComponent(stackbricksService)
-
                         Spacer(modifier = Modifier.height(4.dp))
                         Button(
                             onClick = {

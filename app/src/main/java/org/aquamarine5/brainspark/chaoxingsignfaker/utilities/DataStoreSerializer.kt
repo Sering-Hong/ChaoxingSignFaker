@@ -17,6 +17,7 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
 import com.google.protobuf.InvalidProtocolBufferException
 import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingSignFakerDataStore
+import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.Preferences
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -25,7 +26,16 @@ var isDevelopedMode by mutableStateOf(false)
 object DataStoreSerializer : Serializer<ChaoxingSignFakerDataStore> {
     override val defaultValue: ChaoxingSignFakerDataStore
         get() = ChaoxingSignFakerDataStore.newBuilder()
-            .setAgreeTerms(false)
+            .setAgreeTerms(true)
+            .setPreferences(
+                Preferences.newBuilder()
+                    .setIsAutoMatchLessonLocation(true)
+                    .setIsAutoFavoriteLessonLocation(true)
+                    .setIsQuickSkipMapWhenRoomKnown(true)
+                    .setIsSignNotificationEnabled(true)
+                    .setAlreadyShowIsFreeSoftwareDialog(true)
+                    .build()
+            )
             .build()
 
     override suspend fun readFrom(input: InputStream): ChaoxingSignFakerDataStore =

@@ -9,6 +9,7 @@ package org.aquamarine5.brainspark.chaoxingsignfaker.api
 import android.content.Context
 import com.alibaba.fastjson2.JSONArray
 import com.alibaba.fastjson2.JSONObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -80,7 +81,9 @@ object ChaoxingLessonHelper {
             context.chaoxingDataStore.updateData { datastore ->
                 val scheduleBuilder = datastore.classSchedule.toBuilder()
                     .setLastFetchTimestamp(System.currentTimeMillis())
-                if (contentMd5 == datastore.classSchedule.contentMd5) {
+                if (contentMd5 == datastore.classSchedule.contentMd5 ||
+                    (parsedLessons.isEmpty() && datastore.classSchedule.lessonsList.isNotEmpty())
+                ) {
                     return@updateData datastore.toBuilder()
                         .setClassSchedule(scheduleBuilder)
                         .build()
@@ -96,6 +99,8 @@ object ChaoxingLessonHelper {
             }
             return@withContext parsedLessons
         }
+    }.onFailure { throwable ->
+        if (throwable is CancellationException) throw throwable
     }
 
     private fun md5Hex(raw: String): String =
@@ -145,13 +150,56 @@ object ChaoxingLessonHelper {
         }
     }
 
+    private val WEEK_TOKEN_SPLIT_REGEX = Regex("[,，;；、]+")
+    private val WEEK_RANGE_SPLIT_REGEX = Regex("[-~～至到]+")
+
+    fun isWeekMatched(weeksExpr: String, currentWeek: Int): Boolean {
+        val trimmed = weeksExpr.trim()
+        if (trimmed.isEmpty()) return true
+        return trimmed.split(WEEK_TOKEN_SPLIT_REGEX).any { rawToken ->
+            val token = rawToken.trim()
+            if (token.isEmpty()) return@any false
+            val isOddOnly = token.contains("单")
+            val isEvenOnly = token.contains("双")
+            val cleaned = token
+                .replace("单", "")
+                .replace("双", "")
+                .replace("周", "")
+                .replace("第", "")
+                .replace("(", "")
+                .replace(")", "")
+                .replace("（", "")
+                .replace("）", "")
+                .replace(" ", "")
+                .trim()
+            if (cleaned.isEmpty()) return@any false
+            val isParityMatched = when {
+                isOddOnly && !isEvenOnly -> currentWeek % 2 != 0
+                isEvenOnly && !isOddOnly -> currentWeek % 2 == 0
+                else -> true
+            }
+            if (!isParityMatched) return@any false
+            val rangeParts = cleaned.split(WEEK_RANGE_SPLIT_REGEX).filter { it.isNotEmpty() }
+            when (rangeParts.size) {
+                1 -> rangeParts[0].toIntOrNull() == currentWeek
+                2 -> {
+                    val start = rangeParts[0].toIntOrNull() ?: return@any false
+                    val end = rangeParts[1].toIntOrNull() ?: return@any false
+                    currentWeek in start..end
+                }
+
+                else -> false
+            }
+        }
+    }
+
     fun getCurrentWeekOfSemester(firstWeekDate: Long): Int {
         if (firstWeekDate <= 0) return 1
         val todayStart = LocalDateTime.now().toLocalDate().atStartOfDay()
         val firstWeekStart = Instant.ofEpochMilli(firstWeekDate)
             .atZone(ZoneId.systemDefault()).toLocalDate().atStartOfDay()
         val daysBetween = ChronoUnit.DAYS.between(firstWeekStart, todayStart)
-        return (daysBetween / 7).toInt() + 1
+        return Math.floorDiv(daysBetween, 7L).toInt() + 1
     }
 
     suspend fun getCurrentLessons(
@@ -166,8 +214,7 @@ object ChaoxingLessonHelper {
         val currentWeek = getCurrentWeekOfSemester(datastoreData.firstWeekDate)
         datastoreData.lessonsList.filter { lesson ->
             lesson.dayOfWeek == currentDayOfWeek &&
-                    lesson.weeks.split(",").map { it.trim() }
-                        .contains(currentWeek.toString()) &&
+                    isWeekMatched(lesson.weeks, currentWeek) &&
                     lesson.startMinuteOfDay - beforeMinute <= currentMinuteOfDay &&
                     currentMinuteOfDay <= lesson.endMinuteOfDay + afterMinute
         }

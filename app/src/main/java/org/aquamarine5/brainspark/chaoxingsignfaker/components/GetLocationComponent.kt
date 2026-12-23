@@ -97,6 +97,7 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.R
 import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingLocation
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingLocationDetailEntity
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingLocationSignEntity
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.CampusLocationTransferHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingPlaceSearchHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.CoordTransformHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalSnackbarHostState
@@ -122,6 +123,8 @@ fun GetLocationComponent(
     locationInfo: ChaoxingLocationDetailEntity? = null,
     classId: Int,
     confirmButtonText: @Composable () -> Unit,
+    initialLocation: ChaoxingLocationSignEntity? = null,
+    initialLabel: String? = null,
     onLocationResult: (ChaoxingLocationSignEntity) -> Unit
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -176,7 +179,19 @@ fun GetLocationComponent(
     val locationPosition = remember(locationInfo) {
         val lat = locationInfo?.latitude
         val lng = locationInfo?.longitude
-        if (lat != null && lng != null) LatLng(lat, lng) else null
+        if (lat != null && lng != null && CampusLocationTransferHelper.isValidCoordinates(lat, lng)) {
+            LatLng(lat, lng)
+        } else {
+            null
+        }
+    }
+    val validInitialLocation = remember(initialLocation) {
+        initialLocation?.takeIf {
+            CampusLocationTransferHelper.isValidCoordinates(it.latitude, it.longitude)
+        }
+    }
+    val initialCameraPos = remember(validInitialLocation, locationPosition) {
+        validInitialLocation?.let { LatLng(it.latitude, it.longitude) } ?: locationPosition
     }
 
     val favoriteLocations = remember { mutableStateListOf<ChaoxingLocation>() }
@@ -328,8 +343,8 @@ fun GetLocationComponent(
             map.setMapStatus(
                 MapStatusUpdateFactory.newMapStatus(
                     MapStatus.Builder()
-                        .target(locationPosition ?: LatLng(39.9042, 116.4074))
-                        .zoom(if (locationPosition != null) 17f else 12f)
+                        .target(initialCameraPos ?: LatLng(39.9042, 116.4074))
+                        .zoom(if (initialCameraPos != null) 17f else 12f)
                         .build()
                 )
             )
@@ -679,19 +694,31 @@ fun GetLocationComponent(
             favoriteLocationMarkers.forEach { it.remove() }
             favoriteLocationMarkers.clear()
             favoriteLocations.forEach { fav ->
-                favoriteLocationMarkers.add(
-                    baiduMap.map.addFavoriteLocationMarker(fav, starBitmap)
-                )
+                if (CampusLocationTransferHelper.isValidCoordinates(fav.latitude, fav.longitude)) {
+                    favoriteLocationMarkers.add(
+                        baiduMap.map.addFavoriteLocationMarker(fav, starBitmap)
+                    )
+                }
             }
 
             val classRemembered = if (data.containsClassRememberedLocation(classId)) {
-                data.getClassRememberedLocationOrThrow(classId)
+                data.getClassRememberedLocationOrThrow(classId).takeIf {
+                    CampusLocationTransferHelper.isValidCoordinates(it.latitude, it.longitude)
+                }
             } else {
                 null
             }
-            val preferred = if (data.hasPreferredLocation()) data.preferredLocation else null
+            val preferred = if (data.hasPreferredLocation()) {
+                data.preferredLocation.takeIf {
+                    CampusLocationTransferHelper.isValidCoordinates(it.latitude, it.longitude)
+                }
+            } else {
+                null
+            }
             val lastSigned = if (data.preferences.hasLastSignedLocation()) {
-                data.preferences.lastSignedLocation
+                data.preferences.lastSignedLocation.takeIf {
+                    CampusLocationTransferHelper.isValidCoordinates(it.latitude, it.longitude)
+                }
             } else {
                 null
             }
@@ -721,28 +748,46 @@ fun GetLocationComponent(
                 isMarkerTitleVisible
             )
 
-            val isCurrentGpsMode =
-                data.preferences.preferredLocationMode == ChaoxingPlaceSearchHelper.LOCATION_MODE_CURRENT_GPS
-            val isPreferredMode =
-                data.preferences.preferredLocationMode == ChaoxingPlaceSearchHelper.LOCATION_MODE_PREFERRED
-            val initialLocation = when {
-                isCurrentGpsMode -> null
-                isPreferredMode -> preferred ?: classRemembered ?: lastSigned
-                else -> classRemembered ?: preferred ?: lastSigned
-            }
-            if (initialLocation != null) {
-                val initialPos = LatLng(initialLocation.latitude, initialLocation.longitude)
+            if (validInitialLocation != null) {
                 selectPointOnMap(
-                    initialPos,
-                    initialLocation.address,
-                    initialLocation.label,
+                    LatLng(validInitialLocation.latitude, validInitialLocation.longitude),
+                    validInitialLocation.address,
+                    initialLabel?.takeIf { it.isNotBlank() },
                     false,
-                    initialLocation.address.isBlank()
+                    validInitialLocation.address.isBlank()
                 )
+            } else {
+                val isCurrentGpsMode =
+                    data.preferences.preferredLocationMode == ChaoxingPlaceSearchHelper.LOCATION_MODE_CURRENT_GPS
+                val isPreferredMode =
+                    data.preferences.preferredLocationMode == ChaoxingPlaceSearchHelper.LOCATION_MODE_PREFERRED
+                val fallbackLocation = when {
+                    isCurrentGpsMode -> null
+                    isPreferredMode -> preferred ?: classRemembered ?: lastSigned
+                    else -> classRemembered ?: preferred ?: lastSigned
+                }
+                if (fallbackLocation != null) {
+                    val fallbackPos = LatLng(fallbackLocation.latitude, fallbackLocation.longitude)
+                    selectPointOnMap(
+                        fallbackPos,
+                        fallbackLocation.address,
+                        fallbackLocation.label,
+                        false,
+                        fallbackLocation.address.isBlank()
+                    )
+                }
             }
+        } else if (validInitialLocation != null) {
+            selectPointOnMap(
+                LatLng(validInitialLocation.latitude, validInitialLocation.longitude),
+                validInitialLocation.address,
+                initialLabel?.takeIf { it.isNotBlank() },
+                false,
+                validInitialLocation.address.isBlank()
+            )
         }
 
-        val isShouldAutoLocateGps =
+        val isShouldAutoLocateGps = validInitialLocation == null &&
             data?.preferences?.preferredLocationMode == ChaoxingPlaceSearchHelper.LOCATION_MODE_CURRENT_GPS
         if (isAnyLocationPermissionGranted) {
             requestUserLocation(isShouldAutoLocateGps)

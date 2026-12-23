@@ -87,8 +87,8 @@ android {
         applicationId = "org.aquamarine5.brainspark.chaoxingsignfaker"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1_2002_1221
-        versionName = "1.20.2-clean-261221"
+        versionCode = 1_2002_1223
+        versionName = "1.20.2-assistant-261223"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

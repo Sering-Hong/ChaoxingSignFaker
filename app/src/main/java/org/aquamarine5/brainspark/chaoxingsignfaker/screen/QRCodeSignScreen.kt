@@ -36,13 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +57,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
@@ -85,25 +78,18 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingFaceHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpClient
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpRequesterPool
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingOtherUserHelper.getSessionPuid
-import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingSignHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerParams
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CenterCircularProgressIndicator
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CommonCardTip
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.FaceRecognitionComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.FaceRecognitionNewFeatureTips
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.GetLocationComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NetworkExceptionComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.NewFeatureTipsCard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NotReadyToSignNoticeComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.OldSignVersionWarningTips
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.OtherUserSelectorComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.QRCodeScanComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SaveFaceImagesDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignOutRedirectTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignPotentialWarningTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SponsorPopupDialog
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SwitchToChaoxingAppUiStyleTipsDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.cloneSessionGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.httpClientGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.toChaoxingLocationSignEntity
@@ -196,7 +182,6 @@ fun QRCodeSignScreen(
     val isSigning = remember { mutableStateOf(false) }
     var isMapRequired by remember { mutableStateOf(false) }
     var isChaoxingAppUiStyle by remember { mutableStateOf(false) }
-    var isShowSwitchToChaoxingAppUiStyleTips by remember { mutableStateOf(false) }
     var signoffData by remember { mutableStateOf<ChaoxingSignOutEntity?>(null) }
     var captchaValidateParams by remember {
         mutableStateOf<CaptchaHandlerParams<ChaoxingQRCodeSigner>>(
@@ -206,8 +191,6 @@ fun QRCodeSignScreen(
     val faceRecognitionData = rememberFaceRecognitionData()
     val hapticFeedback = LocalHapticFeedback.current
     var isFetchedFailure by remember { mutableStateOf<Result<*>?>(null) }
-    val isDisplayFaceRecognitionImageNewFeatureTips = remember { mutableStateOf(false) }
-    val isDisplayQRCodeKeepScanningNewFeatureTips = remember { mutableStateOf(false) }
     if (captchaValidateParams != null) {
         CaptchaHandlerDialog(
             captchaValidateParams!!.first,
@@ -220,12 +203,6 @@ fun QRCodeSignScreen(
     LaunchedEffect(Unit) {
         context.chaoxingDataStore.data.first().let {
             isChaoxingAppUiStyle = it.preferences.isChaoxingAppUiStyle
-            isDisplayFaceRecognitionImageNewFeatureTips.value =
-                !it.learntTooltips.saveFaceRecognitionImagesToLocal
-            isDisplayQRCodeKeepScanningNewFeatureTips.value =
-                !it.learntTooltips.qrCodeSupportKeepScanning
-            isShowSwitchToChaoxingAppUiStyleTips =
-                !it.learntTooltips.showSwitchToChaoxingAppUiStyleTips
         }
         isFetchedFailure = runCatching {
             val data = if (destination.isCloneSession) {
@@ -294,14 +271,6 @@ fun QRCodeSignScreen(
                         }, onDismiss = {
                             signActivityStatus = ChaoxingSignActivityStatus.READY_TO_SIGN
                         }, isExpiredSign = c == ChaoxingSignActivityStatus.EXPIRED) { navBack() }
-
-                        if (destination.startTime != null)
-                            SignPotentialWarningTips(
-                                destination.startTime,
-                                destination.endTime,
-                                destination.isLate,
-                                isPadding = true
-                            )
                     }
                 } else if (c == ChaoxingSignActivityStatus.READY_TO_SIGN) {
                     var isSelfForSign by remember { mutableStateOf(false) }
@@ -353,25 +322,13 @@ fun QRCodeSignScreen(
                     val signStatus =
                         remember { mutableStateListOf(ChaoxingSignStatus(hapticFeedback)) }
 
-                    var isSponsor by remember { mutableStateOf(false) }
-                    if (isSponsor) {
-                        SponsorPopupDialog()
-                    }
                     var isFaceImageCaptured by remember { mutableStateOf(false) }
                     var showFaceSaveDialog by remember { mutableStateOf(false) }
-                    var sponsorPendingAfterFaceSave by remember { mutableStateOf(false) }
                     if (showFaceSaveDialog) {
                         SaveFaceImagesDialog(
                             faceRecognitionData,
                             signUserList
                         ) {
-                            if (sponsorPendingAfterFaceSave) {
-                                coroutineScope.launch {
-                                    delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                    isSponsor = true
-                                    sponsorPendingAfterFaceSave = false
-                                }
-                            }
                             showFaceSaveDialog = false
                         }
                     }
@@ -580,11 +537,7 @@ fun QRCodeSignScreen(
                                 }
                                 if (isSuccessful) {
                                     if (faceRecognitionData.newImagePhones.isNotEmpty()) {
-                                        sponsorPendingAfterFaceSave = true
                                         showFaceSaveDialog = true
-                                    } else coroutineScope.launch {
-                                        delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                        isSponsor = true
                                     }
                                 }
                             },
@@ -741,8 +694,6 @@ fun QRCodeSignScreen(
                                 userSelections = userSelections,
                                 faceRecognitionData = faceRecognitionData.takeIf { isFaceRequired },
                                 prefixTipsContent = {
-                                    if (destination.isOldSignVersion)
-                                        OldSignVersionWarningTips()
                                     if (signoffData != null)
                                         SignOutRedirectTips(
                                             signoffData!!
@@ -754,17 +705,6 @@ fun QRCodeSignScreen(
                                         Color.DarkGray,
                                         "自己不在课堂现场时，必须需要另一名在场的用户为你代签，随地大小签不支持破解二维码签到。",
                                     )
-                                    if (destination.startTime != null)
-                                        SignPotentialWarningTips(
-                                            destination.startTime,
-                                            destination.endTime,
-                                            destination.isLate
-                                        )
-                                    if (isFaceRequired) {
-                                        FaceRecognitionNewFeatureTips(
-                                            isDisplayFaceRecognitionImageNewFeatureTips
-                                        )
-                                    }
                                 },
                                 isSigning = isSigning,
                                 onRetrySignAction = { index, session, bypassChecking ->
@@ -783,98 +723,23 @@ fun QRCodeSignScreen(
                                 }, isCloneSession = destination.isCloneSession,
                                 hasSignRealtimeParameter = signHandler.hasSignRealtimeParameter,
                                 suffixContent = {
-                                    val tooltipState = rememberTooltipState(isPersistent = true)
-                                    LaunchedEffect(Unit) {
-                                        context.chaoxingDataStore.data.first().let {
-                                            if (!it.learntTooltips.restoreLocationOfQRCodeSign) {
-                                                tooltipState.show()
-                                            }
-                                        }
-                                    }
                                     AnimatedVisibility(
                                         locationData != null,
                                         enter = slideInHorizontally()
                                     ) {
-                                        TooltipBox(
-                                            onDismissRequest = {},
-                                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                                                TooltipAnchorPosition.Below,
-                                                13.dp
-                                            ),
-                                            hasAction = true,
-                                            tooltip = {
-                                                RichTooltip(
-                                                    maxWidth = 200.dp,
-                                                    caretShape = TooltipDefaults.caretShape(
-                                                        DpSize(14.dp, 7.dp)
-                                                    )
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.Center,
-                                                        modifier = Modifier.padding(
-                                                            2.dp,
-                                                            6.dp,
-                                                            0.dp,
-                                                            6.dp
-                                                        )
-                                                    ) {
-                                                        Text(
-                                                            "现在二维码签到的位置会自动保存起来，再次扫码签到时就无需重新获取位置。",
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                        IconButton(
-                                                            onClick = {
-                                                                tooltipState.dismiss()
-                                                                coroutineScope.launch(Dispatchers.IO) {
-                                                                    context.chaoxingDataStore.updateData {
-                                                                        it.toBuilder()
-                                                                            .setLearntTooltips(
-                                                                                it.learntTooltips.toBuilder()
-                                                                                    .setRestoreLocationOfQRCodeSign(
-                                                                                        true
-                                                                                    ).build()
-                                                                            ).build()
-                                                                    }
-                                                                }
-                                                            },
-                                                            modifier = Modifier.size(32.dp)
-                                                        ) {
-                                                            Icon(
-                                                                painterResource(R.drawable.ic_x),
-                                                                contentDescription = "关闭提示"
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }, state = tooltipState
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        "选定的签到位置：",
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                    Text(locationData?.address ?: "地址获取中...")
-                                                }
-                                                Button(onClick = {
-                                                    isMapGetting = true
-                                                }) {
-                                                    Text("重新获取位置")
-                                                }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "选定的签到位置：",
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(locationData?.address ?: "地址获取中...")
                                             }
-                                        }
-                                    }
-                                    NewFeatureTipsCard(
-                                        isDisplayQRCodeKeepScanningNewFeatureTips,
-                                        tipsText = "在新版本中，如果需要为很多人进行动态的二维码签到，请手持手机保持在扫描二维码界面，等待为所有用户签到完毕后扫描页面会自动退出，无需担心二维码已过期的问题。"
-                                    ) {
-                                        context.chaoxingDataStore.updateData {
-                                            it.toBuilder().setLearntTooltips(
-                                                it.learntTooltips.toBuilder()
-                                                    .setQrCodeSupportKeepScanning(true)
-                                                    .build()
-                                            ).build()
+                                            Button(onClick = {
+                                                isMapGetting = true
+                                            }) {
+                                                Text("重新获取位置")
+                                            }
                                         }
                                     }
                                 }
@@ -1048,14 +913,6 @@ fun QRCodeSignScreen(
                                         isQRCodeIllegal = false
                                     }
                                 }
-                                if (isShowSwitchToChaoxingAppUiStyleTips) {
-                                    SwitchToChaoxingAppUiStyleTipsDialog(
-                                        onSelect = { selected ->
-                                            isChaoxingAppUiStyle = selected
-                                            isShowSwitchToChaoxingAppUiStyleTips = false
-                                        }
-                                    )
-                                } else {
                                 QRCodeScanComponent(
                                     isQRCodeScanPause,
                                     isQRCodeParsing,
@@ -1362,7 +1219,6 @@ fun QRCodeSignScreen(
                                             }
                                         }
                                     }
-                                }
                                 }
                             }
                         }

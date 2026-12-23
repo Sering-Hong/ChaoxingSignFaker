@@ -116,3 +116,6 @@ public static final int *;
 -keep class com.google.mlkit.** { *; }
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keep class com.alibaba.fastjson2.** { *; }
+-dontwarn com.alibaba.fastjson2.**

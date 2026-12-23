@@ -92,6 +92,7 @@ import kotlinx.serialization.Serializable
 import org.aquamarine5.brainspark.chaoxingsignfaker.R
 import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingLocation
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingLocationSignEntity
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.CampusLocationTransferHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingPlaceSearchHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.CoordTransformHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalSnackbarHostState
@@ -153,6 +154,7 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
     var isShowFavoriteManageDialog by remember { mutableStateOf(false) }
     var isShowManualInputDialog by remember { mutableStateOf(false) }
     var isShowSaveFavoriteDialog by remember { mutableStateOf(false) }
+    var isShowTransferDialog by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
     var searchOutcome by remember { mutableStateOf(PlaceSearchOutcome(emptyList())) }
@@ -633,6 +635,26 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
         }
     }
 
+    LaunchedEffect(dataStoreSnapshot?.locationsList) {
+        val latestLocations = dataStoreSnapshot?.locationsList ?: return@LaunchedEffect
+        favoriteLocations.clear()
+        favoriteLocations.addAll(latestLocations)
+        favoriteLocationMarkers.forEach { it.remove() }
+        favoriteLocationMarkers.clear()
+        favoriteLocations.forEach { fav ->
+            if (CampusLocationTransferHelper.isValidCoordinates(fav.latitude, fav.longitude)) {
+                favoriteLocationMarkers.add(
+                    baiduMap.map.addFavoriteLocationMarker(fav, starBitmap)
+                )
+            }
+        }
+        updateMarkerTitlesVisibility(
+            favoriteLocationMarkers,
+            null,
+            isMarkerTitleVisible
+        )
+    }
+
     LaunchedEffect(Unit) {
         val data = runCatching {
             context.chaoxingDataStore.data.first()
@@ -646,9 +668,11 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
             favoriteLocationMarkers.forEach { it.remove() }
             favoriteLocationMarkers.clear()
             favoriteLocations.forEach { fav ->
-                favoriteLocationMarkers.add(
-                    baiduMap.map.addFavoriteLocationMarker(fav, starBitmap)
-                )
+                if (CampusLocationTransferHelper.isValidCoordinates(fav.latitude, fav.longitude)) {
+                    favoriteLocationMarkers.add(
+                        baiduMap.map.addFavoriteLocationMarker(fav, starBitmap)
+                    )
+                }
             }
             updateMarkerTitlesVisibility(
                 favoriteLocationMarkers,
@@ -657,9 +681,13 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
             )
 
             val initialLocation = data.takeIf { it.hasPreferredLocation() }?.preferredLocation
-                ?: data.locationsList.firstOrNull()
+                ?.takeIf { CampusLocationTransferHelper.isValidCoordinates(it.latitude, it.longitude) }
+                ?: data.locationsList.firstOrNull {
+                    CampusLocationTransferHelper.isValidCoordinates(it.latitude, it.longitude)
+                }
                 ?: data.takeIf { it.preferences.hasLastSignedLocation() }
                     ?.preferences?.lastSignedLocation
+                    ?.takeIf { CampusLocationTransferHelper.isValidCoordinates(it.latitude, it.longitude) }
             if (initialLocation != null) {
                 selectPointOnMap(
                     LatLng(initialLocation.latitude, initialLocation.longitude),
@@ -880,7 +908,7 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
                 ?: clickedName
             val titleText = when {
                 activePos == null -> "点击地图或搜索选择位置"
-                !currentMatchedFavorite?.label.isNullOrBlank() -> currentMatchedFavorite.label
+                currentMatchedFavorite != null && currentMatchedFavorite.label.isNotBlank() -> currentMatchedFavorite.label
                 !clickedLabel.isNullOrBlank() -> clickedLabel.orEmpty()
                 displayAddress.isNotBlank() -> displayAddress
                 else -> "已选位置"
@@ -965,18 +993,39 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
                             isShowManualInputDialog = true
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_edit),
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = "输坐标",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            isShowTransferDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1.1f)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_share),
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "导入/导出",
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -986,18 +1035,18 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
                             isShowFavoriteManageDialog = true
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.weight(1f)
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1.1f)
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_map_pinned),
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "管理收藏 (${favoriteLocations.size})",
-                            fontSize = 13.sp,
+                            text = "收藏 (${favoriteLocations.size})",
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1161,6 +1210,40 @@ fun FavoriteLocationSettingComponent(modifier: Modifier = Modifier) {
                     isManualAddressCoordOnly
                 )
                 isShowManualInputDialog = false
+            }
+        )
+    }
+
+    if (isShowTransferDialog) {
+        CampusLocationTransferDialog(
+            onDismiss = { isShowTransferDialog = false },
+            onImported = {
+                coroutineScope.launch {
+                    val refreshed = runCatching {
+                        context.chaoxingDataStore.data.first()
+                    }.getOrElse { throwable ->
+                        if (throwable is CancellationException) throw throwable
+                        null
+                    }
+                    if (refreshed != null) {
+                        favoriteLocations.clear()
+                        favoriteLocations.addAll(refreshed.locationsList)
+                        favoriteLocationMarkers.forEach { it.remove() }
+                        favoriteLocationMarkers.clear()
+                        favoriteLocations.forEach { fav ->
+                            if (CampusLocationTransferHelper.isValidCoordinates(fav.latitude, fav.longitude)) {
+                                favoriteLocationMarkers.add(
+                                    baiduMap.map.addFavoriteLocationMarker(fav, starBitmap)
+                                )
+                            }
+                        }
+                        updateMarkerTitlesVisibility(
+                            favoriteLocationMarkers,
+                            null,
+                            isMarkerTitleVisible
+                        )
+                    }
+                }
             }
         )
     }

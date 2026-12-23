@@ -6,7 +6,6 @@
 
 package org.aquamarine5.brainspark.chaoxingsignfaker.screen
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -19,7 +18,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,11 +32,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,11 +42,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -62,72 +55,55 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
-import org.aquamarine5.brainspark.chaoxingsignfaker.BuildConfig
 import org.aquamarine5.brainspark.chaoxingsignfaker.R
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingCourseHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpClient
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingIMHelper
-import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingIMListener
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingLessonHelper
-import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingRecommendHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingSignHelper
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.BlockedContent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CenterCircularProgressIndicator
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CourseInfoColumnCard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.HomeLocationCard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NetworkExceptionComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.QRCodeScanComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SnackbarAlertDialog
-import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingCourseClass
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingCourseEntity
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingGroupSignActivityEntity
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.RecommendActivityEntity
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.SignDestination
 import org.aquamarine5.brainspark.chaoxingsignfaker.signer.ChaoxingQRCodeSigner
-import org.aquamarine5.brainspark.chaoxingsignfaker.ui.theme.FontGilroy
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingPredictableException
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LessonLocationResolver
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalImageLoader
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalSnackbarHostState
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.SignNotificationHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.chaoxingDataStore
-import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.disableCode
-import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.disableComposableCode
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.displaySnackbar
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.isDevelopedMode
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.sentryReport
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.snackbarReport
-import org.aquamarine5.brainspark.stackbricks.StackbricksService
-import org.aquamarine5.brainspark.stackbricks.StackbricksVersionData
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @Serializable
@@ -143,20 +119,25 @@ private const val SORT_STAR = 10
 private const val SORT_UNFAVOURED = 5
 private const val SORT_COMMON = 0
 
-private val LESSON_SIGN_ACTIVITIES_POLL_INTERVAL = 5.seconds
-private val LESSON_SIGN_ACTIVITIES_POLL_TIMEOUT = 2.minutes
+private fun resolveSignType(destination: SignDestination): String? =
+    when (destination) {
+        is GetLocationDestination -> "location"
+        is GestureSignDestination -> "gesture"
+        is PasswordSignDestination -> "password"
+        is PhotoSignDestination -> "photo"
+        is QRCodeSignDestination -> "qrcode"
+        else -> null
+    }
 
 @Composable
 fun CourseListScreen(
     destination: CourseListDestination,
-    stackbricksService: StackbricksService,
     navToDetailDestination: (CourseDetailDestination) -> Unit,
-    onNewVersionAvailable: () -> Unit,
-    navToSettingDestination: () -> Unit,
     navToSignActivityDestination: (SignDestination) -> Unit,
     navToLoginDestination: () -> Unit,
     navToGroupDestination: (isCloneSession: Boolean) -> Unit,
-    navToFavoriteLocationSetting: () -> Unit = {}
+    navToFavoriteLocationSetting: () -> Unit = {},
+    navToTimetableDestination: () -> Unit = {}
 ) {
     val imageLoader = LocalImageLoader.current
     val activeClient = ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
@@ -169,13 +150,11 @@ fun CourseListScreen(
     }
     val hapticFeedback = LocalHapticFeedback.current
     val context = LocalContext.current
-    var newestVersionData by rememberSaveable { mutableStateOf<StackbricksVersionData?>(null) }
-    var isForceInstall by rememberSaveable { mutableStateOf(false) }
     val snackbarHost = LocalSnackbarHostState.current
-    var recommendActivities by remember { mutableStateOf<List<RecommendActivityEntity>?>(null) }
     var lessonSignActivities by remember { mutableStateOf<List<RecommendActivityEntity>?>(null) }
     var imSignReminders by remember { mutableStateOf<List<ChaoxingGroupSignActivityEntity>?>(null) }
     var isFetchedFailure by remember { mutableStateOf<Result<*>?>(null) }
+    var isResolvingLessonLocation by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val activityTimeFormatter = remember {
         DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
@@ -200,30 +179,10 @@ fun CourseListScreen(
             preferredClassIds.clear()
             lessonSignActivities = null
             imSignReminders = null
-            recommendActivities = null
             isFetchedFailure = null
             savedCourseCacheKey = courseCacheKey
         }
         withContext(Dispatchers.IO) {
-            launch {
-                runCatching {
-                    withTimeout(2.seconds) {
-                        if (stackbricksService.internalVersionData == null) {
-                            newestVersionData = stackbricksService.isNeedUpdate()
-                            newestVersionData?.forceInstallLessVersion?.let {
-                                isForceInstall =
-                                    (it > BuildConfig.VERSION_CODE)
-                            }
-                        }
-                    }
-                }.onFailure {
-                    it.snackbarReport(snackbarHost, coroutineScope, "检查更新失败", hapticFeedback)
-                }
-            }
-            disableCode {
-                recommendActivities =
-                    ChaoxingRecommendHelper.checkRecommendedActivities(context)
-            } //TODO: recommend
             launch {
                 runCatching {
                     val schedule = context.chaoxingDataStore.data.first().classSchedule
@@ -234,39 +193,14 @@ fun CourseListScreen(
                         ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
                             ?.let { ChaoxingLessonHelper.refreshLessons(it, context) }
                     }
-                }.onFailure {
-                    it.snackbarReport(snackbarHost, coroutineScope, "刷新课表失败", hapticFeedback)
+                }.onFailure { throwable ->
+                    if (throwable is CancellationException) throw throwable
+                    throwable.snackbarReport(snackbarHost, coroutineScope, "刷新课表失败", hapticFeedback)
                 }
             }
             if (activitiesData.isEmpty()) {
                 isFetchedFailure = runCatching {
                     val datastoreData = context.chaoxingDataStore.data.first()
-                    disableCode {
-                        datastoreData.apply {
-                            if (version <= 0) {
-                                ChaoxingHttpClient.instance?.let { httpClient ->
-                                    ChaoxingCourseHelper.getAllCourse(
-                                        httpClient,
-                                        context,
-                                        destination.isCloneSession,
-                                        navToLoginDestination
-                                    ).let { data ->
-                                        context.chaoxingDataStore.updateData { dataStore ->
-                                            dataStore.toBuilder().apply {
-                                                addAllPreferCourseClass(preferClassIdList.map { classId ->
-                                                    ChaoxingCourseClass.newBuilder()
-                                                        .setClassId(classId)
-                                                        .setCourseId(data.first { it.classId == classId }.courseId)
-                                                        .build()
-                                                })
-                                                setVersion(1)
-                                            }.build()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } //TODO: Recommend preferred class
                     preferredClassIds.addAll(
                         datastoreData.preferClassIdList.reversed()
                     )
@@ -290,11 +224,14 @@ fun CourseListScreen(
                             launch {
                                 runCatching {
                                     ChaoxingIMHelper.refreshIMGroupClassIds(context, fetchedCourses)
+                                }.onFailure { throwable ->
+                                    if (throwable is CancellationException) throw throwable
                                 }
                             }
                         }
-                }.onFailure {
-                    it.snackbarReport(
+                }.onFailure { throwable ->
+                    if (throwable is CancellationException) throw throwable
+                    throwable.snackbarReport(
                         snackbarHost,
                         coroutineScope,
                         "获取课程列表失败",
@@ -303,342 +240,142 @@ fun CourseListScreen(
                 }
             }
             launch {
-                runCatching {
-                    val deadlineTimestamp = System.currentTimeMillis() +
-                            LESSON_SIGN_ACTIVITIES_POLL_TIMEOUT.inWholeMilliseconds
-                    while (true) {
-                        val httpClient =
-                            ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
-                                ?: break
+                while (isActive) {
+                    val httpClient =
+                        ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
+                            ?: break
+                    runCatching {
                         val fetchedActivities =
                             ChaoxingLessonHelper.checkCurrentLessonSignActivities(
                                 httpClient, context, activitiesData.toList()
                             )
                         lessonSignActivities = fetchedActivities
-                        if (fetchedActivities.isNotEmpty()) break
-                        if (System.currentTimeMillis() >= deadlineTimestamp) break
-                        delay(LESSON_SIGN_ACTIVITIES_POLL_INTERVAL)
-                    }
-                }.onFailure {
-                    it.snackbarReport(
-                        snackbarHost,
-                        coroutineScope,
-                        "检测课表签到事件失败",
-                        hapticFeedback
-                    )
-                }
-            }
-            disableCode {
-                this@withContext.launch {
-                    val httpClient =
-                        ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
-                            ?: return@launch
-                    val listenerScope: CoroutineScope = this
-                    val imUsername = httpClient.userEntity.uid.toString()
-                    val imPassword = ChaoxingIMHelper.resolveImPassword(
-                        httpClient.userEntity.imEncryptedPassword
-                    )
-                    runCatching {
-                        ChaoxingIMListener.ensureInit(context)
-                        withTimeout(20.seconds) {
-                            ChaoxingIMListener.ensureLogin(imUsername, imPassword)
-                        }
-                        ChaoxingIMListener.signReminderEvents.collect { event ->
-                            if (event.imUsername != imUsername) return@collect
-                            val entity = ChaoxingIMHelper.buildSignActivityEntity(
-                                listenerScope,
-                                event.activity,
-                                event.receivedTimestamp,
-                                event.chatId,
-                                destination.isCloneSession
-                            )
-                            imSignReminders =
-                                (imSignReminders.orEmpty() + entity).distinctBy { it.activeId }
-                        }
-                    }.onFailure {
-                        if (it is CancellationException) throw it
-                        it.snackbarReport(
-                            snackbarHost,
-                            coroutineScope,
-                            "监听 IM 签到提醒失败",
-                            hapticFeedback
-                        )
-                    }
-                }
-            }
-        }
-    }
-    var isEmergencyToSkipUpdate by remember { mutableStateOf(false) }
-    if (isEmergencyToSkipUpdate) {
-        SnackbarAlertDialog(onDismissRequest = {
-            isEmergencyToSkipUpdate = false
-        }, dismissButton = {
-            TextButton(onClick = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                isEmergencyToSkipUpdate = false
-                newestVersionData = null
-            }) {
-                Text("着急签到一会更新")
-            }
-        }, confirmButton = {
-            Button(onClick = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                navToSettingDestination()
-            }) {
-                Text("现在去更新")
-            }
-        }, icon = {
-            Icon(
-                painterResource(R.drawable.ic_arrow_big_up_dash),
-                null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        }, text = {
-            Text("此版本设置了强制更新，强烈建议进行更新，忽略更新可能导致签到失败或其他意外的BUG。")
-        })
-    }
-    if (newestVersionData != null) {
-        SideEffect(newestVersionData) {
-            onNewVersionAvailable()
-        }
-    }
-    if (newestVersionData != null && isForceInstall) {
-        SnackbarAlertDialog(onDismissRequest = {
-            if (isForceInstall) {
-                Toast.makeText(context, "必须更新应用", Toast.LENGTH_SHORT).show()
-            } else {
-                newestVersionData = null
-            }
-        }, confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                Button(onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    navToSettingDestination()
-                }) {
-                    Text("去更新", maxLines = 1)
-                }
-                TextButton(onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    if (isForceInstall)
-                        isEmergencyToSkipUpdate = true
-                    else
-                        newestVersionData = null
-                }) {
-                    Text("我着急签到，来不及更新")
-                }
-            }
-        }, text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(buildAnnotatedString {
-                    append("检测到新版本：")
-                    withStyle(
-                        SpanStyle(
-                            fontWeight = FontWeight.Bold, fontFamily = FontGilroy
-                        )
-                    ) {
-                        append(
-                            newestVersionData?.versionName
-                                ?: stackbricksService.internalVersionData?.versionName
-                        )
-                    }
-                    append("\n当前版本：")
-                    withStyle(
-                        SpanStyle(
-                            fontWeight = FontWeight.Bold, fontFamily = FontGilroy
-                        )
-                    ) {
-                        append(stackbricksService.getCurrentVersionName())
-                    }
-                    append("\n更新日志：\n")
-                }
-                )
-                val changelogRaw = (newestVersionData?.changelog
-                    ?: stackbricksService.internalVersionData?.changelog ?: "暂无更新日志")
-                    .trimStart()
-                val changelogGray = MaterialTheme.colorScheme.onSurfaceVariant
-                Text(
-                    remember(changelogRaw, changelogGray) {
-                        parseChangelogToAnnotatedString(changelogRaw, changelogGray)
-                    },
-                    modifier = Modifier
-                        .border(
-                            1.dp, MaterialTheme.colorScheme.primary,
-                            RoundedCornerShape(4.dp)
-                        )
-                        .padding(8.dp)
-                        .fillMaxWidth(),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            }
-        }, title = {
-            Text("有新版本可用！")
-        }, icon = {
-            Icon(painterResource(R.drawable.ic_circle_arrow_up), null)
-        })
-    }
-    Box(modifier = Modifier.fillMaxSize()) {
-        BlockedContent {
-            Column(
-                modifier = Modifier
-                    .padding(16.dp, 0.dp, 16.dp, 0.dp)
-            ) {
-                Crossfade(isFetchedFailure) { v ->
-                    if (activitiesData.isNotEmpty()) {
-                        var pullToRefreshState by remember { mutableStateOf(false) }
-                        PullToRefreshBox(
-                            isRefreshing = pullToRefreshState,
-                            onRefresh = {
-                                pullToRefreshState = true
-                                coroutineScope.launch(Dispatchers.IO) {
-                                    isFetchedFailure = runCatching {
-                                        ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
-                                            ?.let { httpClient ->
-                                                ChaoxingCourseHelper.getAllCourse(
-                                                    httpClient,
-                                                    context,
-                                                    destination.isCloneSession,
-                                                    navToLoginDestination
-                                                )
-                                                    .apply {
-                                                        val newActivities = this.filter {
-                                                            preferredClassIds.contains(it.classId)
-                                                        }.map {
-                                                            it.apply {
-                                                                isPreferred.value = true
-                                                            }
-                                                        } + this.filter {
-                                                            !preferredClassIds.contains(it.classId)
-                                                        }
-                                                        activitiesData.clear()
-                                                        activitiesData.addAll(newActivities)
-                                                    }
-                                            }
-                                        ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
-                                            ?.let {
-                                                lessonSignActivities =
-                                                    ChaoxingLessonHelper.checkCurrentLessonSignActivities(
-                                                        it, context, activitiesData.toList()
-                                                    )
-                                            }
-                                    }.onFailure {
-                                        it.snackbarReport(
-                                            snackbarHost,
-                                            coroutineScope,
-                                            "获取课程列表失败",
-                                            hapticFeedback
-                                        )
+                        if (fetchedActivities.isNotEmpty()) {
+                            val preferences = context.chaoxingDataStore.data.first().preferences
+                            if (preferences.isSignNotificationEnabled) {
+                                fetchedActivities.forEach { activity ->
+                                    val resolvedDestination = runCatching {
+                                        withTimeoutOrNull(3000L) {
+                                            activity.destination.await()
+                                        }
+                                    }.getOrElse { throwable ->
+                                        if (throwable is CancellationException) throw throwable
+                                        null
                                     }
-                                    delay(500.milliseconds)
-                                    pullToRefreshState = false
+                                    val signType = resolvedDestination?.let { resolveSignType(it) }
+                                    SignNotificationHelper.notifySignActivity(
+                                        context = context,
+                                        activity = activity,
+                                        activeId = resolvedDestination?.activeId,
+                                        signType = signType,
+                                        fid = httpClient.configuredFid
+                                    )
                                 }
                             }
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                disableComposableCode {
-                                    AnimatedVisibility(
-                                        recommendActivities != null,
-                                        enter = fadeIn() + slideInVertically(),
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    ) {
-                                        recommendActivities?.forEachIndexed { index, item ->
-                                            Card(
-                                                onClick = {
-                                                    hapticFeedback.performHapticFeedback(
-                                                        HapticFeedbackType.ContextClick
-                                                    )
-                                                    coroutineScope.launch {
-                                                        runCatching { item.destination.await() }
-                                                            .onSuccess {
-                                                                navToSignActivityDestination(
-                                                                    it
-                                                                )
-                                                            }
-                                                            .onFailure {
-                                                                it.snackbarReport(
-                                                                    snackbarHost,
-                                                                    coroutineScope,
-                                                                    "获取签到活动信息失败",
-                                                                    hapticFeedback
-                                                                )
-                                                            }
+                        }
+                    }.onFailure { throwable ->
+                        if (throwable is CancellationException) throw throwable
+                    }
+                    val pollIntervalMs = runCatching {
+                        SignNotificationHelper.computeAdaptivePollIntervalMs(context)
+                    }.getOrElse { throwable ->
+                        if (throwable is CancellationException) throw throwable
+                        SignNotificationHelper.POLL_INTERVAL_IDLE_MS
+                    }
+                    delay(pollIntervalMs)
+                }
+            }
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp, 0.dp, 16.dp, 0.dp)
+        ) {
+            Crossfade(isFetchedFailure) { v ->
+                if (activitiesData.isNotEmpty()) {
+                    var isPullToRefresh by remember { mutableStateOf(false) }
+                    PullToRefreshBox(
+                        isRefreshing = isPullToRefresh,
+                        onRefresh = {
+                            isPullToRefresh = true
+                            coroutineScope.launch(Dispatchers.IO) {
+                                isFetchedFailure = runCatching {
+                                    ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
+                                        ?.let { httpClient ->
+                                            ChaoxingCourseHelper.getAllCourse(
+                                                httpClient,
+                                                context,
+                                                destination.isCloneSession,
+                                                navToLoginDestination
+                                            )
+                                                .apply {
+                                                    val newActivities = this.filter {
+                                                        preferredClassIds.contains(it.classId)
+                                                    }.map {
+                                                        it.apply {
+                                                            isPreferred.value = true
+                                                        }
+                                                    } + this.filter {
+                                                        !preferredClassIds.contains(it.classId)
                                                     }
-                                                },
-                                                shape = RoundedCornerShape(18.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .padding(24.dp, 8.dp)
-                                                        .padding(3.dp)
-                                                ) {
-                                                    Icon(
-                                                        painterResource(R.drawable.ic_brain_circuit),
-                                                        null
-                                                    )
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    Column {
-                                                        Text("根据平时的签到习惯推断出可能会点击的签到活动：")
-                                                        Text(buildAnnotatedString {
-                                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                                                append(item.className)
-                                                            }
-                                                            append(" 在 ")
-                                                            withStyle(
-                                                                SpanStyle(
-                                                                    fontFamily = FontGilroy
-                                                                )
-                                                            ) {
-                                                                append(
-                                                                    activityTimeFormatter.format(
-                                                                        Instant.ofEpochMilli(
-                                                                            item.startTime
-                                                                        )
-                                                                    )
-                                                                )
-                                                            }
-                                                            append(" 的 ")
-                                                            append(item.activityName)
-                                                        })
-
-                                                    }
+                                                    activitiesData.clear()
+                                                    activitiesData.addAll(newActivities)
                                                 }
-                                            }
-                                            if (index != recommendActivities?.lastIndex) {
-                                                Spacer(modifier = Modifier.padding(vertical = 8.dp))
-                                            }
-
                                         }
-                                    }
-                                } //TODO: Recommend
-
-                                var debouncePreviousTime by remember { mutableLongStateOf(0L) }
-                                var searchQuery by rememberSaveable { mutableStateOf("") }
-                                val filteredActivities =
-                                    if (searchQuery.isBlank()) activitiesData
-                                    else activitiesData.filter {
-                                        it.courseName.contains(searchQuery, ignoreCase = true) ||
-                                                (it.teacherName?.contains(
-                                                    searchQuery,
-                                                    ignoreCase = true
-                                                ) == true) ||
-                                                (it.schools?.contains(
-                                                    searchQuery,
-                                                    ignoreCase = true
-                                                ) == true)
-                                    }
-                                val groupedCourses = remember(filteredActivities.toList()) {
-                                    filteredActivities.groupBy { it.courseName to it.courseId }.values.toList()
+                                    ChaoxingHttpClient.getClientInstanceOrClone(destination.isCloneSession)
+                                        ?.let {
+                                            lessonSignActivities =
+                                                ChaoxingLessonHelper.checkCurrentLessonSignActivities(
+                                                    it, context, activitiesData.toList()
+                                                )
+                                        }
+                                }.onFailure { throwable ->
+                                    if (throwable is CancellationException) throw throwable
+                                    throwable.snackbarReport(
+                                        snackbarHost,
+                                        coroutineScope,
+                                        "获取课程列表失败",
+                                        hapticFeedback
+                                    )
                                 }
-                                LazyColumn {
-                                    item {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                    }
-                                    item {
+                                delay(500.milliseconds)
+                                isPullToRefresh = false
+                            }
+                        }
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            var debouncePreviousTime by remember { mutableLongStateOf(0L) }
+                            var searchQuery by rememberSaveable { mutableStateOf("") }
+                            val filteredActivities =
+                                if (searchQuery.isBlank()) activitiesData
+                                else activitiesData.filter {
+                                    it.courseName.contains(searchQuery, ignoreCase = true) ||
+                                            (it.teacherName?.contains(
+                                                searchQuery,
+                                                ignoreCase = true
+                                            ) == true) ||
+                                            (it.schools?.contains(
+                                                searchQuery,
+                                                ignoreCase = true
+                                            ) == true)
+                                }
+                            val groupedCourses = remember(filteredActivities.toList()) {
+                                filteredActivities.groupBy { it.courseName to it.courseId }.values.toList()
+                            }
+                            LazyColumn {
+                                item {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+                                item {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(bottom = 10.dp),
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
@@ -647,59 +384,162 @@ fun CourseListScreen(
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically
+                                            IconButton(
+                                                onClick = {
+                                                    hapticFeedback.performHapticFeedback(
+                                                        HapticFeedbackType.ContextClick
+                                                    )
+                                                    navToGroupDestination(destination.isCloneSession)
+                                                },
+                                                modifier = Modifier.size(36.dp)
                                             ) {
-                                                FilledTonalButton(
-                                                    onClick = {
-                                                        hapticFeedback.performHapticFeedback(
-                                                            HapticFeedbackType.ContextClick
-                                                        )
-                                                        isQRCodeScanPause.value = false
-                                                        isQRCodeResolving.value = false
-                                                        isQRCodeScanning = true
-                                                    },
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    contentPadding = PaddingValues(
-                                                        horizontal = 12.dp,
-                                                        vertical = 6.dp
-                                                    ),
-                                                    modifier = Modifier.height(36.dp)
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.ic_scan_qr_code),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_users_round),
+                                                    contentDescription = "群聊",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    hapticFeedback.performHapticFeedback(
+                                                        HapticFeedbackType.ContextClick
                                                     )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("扫码", fontSize = 13.sp)
-                                                }
-                                                FilledTonalButton(
-                                                    onClick = {
-                                                        hapticFeedback.performHapticFeedback(
-                                                            HapticFeedbackType.ContextClick
-                                                        )
-                                                        navToGroupDestination(destination.isCloneSession)
-                                                    },
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    contentPadding = PaddingValues(
-                                                        horizontal = 12.dp,
-                                                        vertical = 6.dp
-                                                    ),
-                                                    modifier = Modifier.height(36.dp)
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.ic_users_round),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
+                                                    isQRCodeScanPause.value = false
+                                                    isQRCodeResolving.value = false
+                                                    isQRCodeScanning = true
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(
+                                                    horizontal = 10.dp,
+                                                    vertical = 6.dp
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(38.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_scan_qr_code),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    "扫码",
+                                                    fontSize = 13.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    hapticFeedback.performHapticFeedback(
+                                                        HapticFeedbackType.ContextClick
                                                     )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("群聊", fontSize = 13.sp)
-                                                }
+                                                    navToTimetableDestination()
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(
+                                                    horizontal = 10.dp,
+                                                    vertical = 6.dp
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(38.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_calendar_arrow_up),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    "课表",
+                                                    fontSize = 13.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            FilledTonalButton(
+                                                enabled = !isResolvingLessonLocation,
+                                                onClick = {
+                                                    hapticFeedback.performHapticFeedback(
+                                                        HapticFeedbackType.ContextClick
+                                                    )
+                                                    if (isResolvingLessonLocation) return@FilledTonalButton
+                                                    isResolvingLessonLocation = true
+                                                    coroutineScope.launch {
+                                                        runCatching {
+                                                            val resolved =
+                                                                LessonLocationResolver.resolveForSign(
+                                                                    context
+                                                                )
+                                                            if (resolved != null) {
+                                                                val prefs =
+                                                                    context.chaoxingDataStore.data.first().preferences
+                                                                LessonLocationResolver.saveRoomLocationAndSync(
+                                                                    context = context,
+                                                                    roomName = resolved.roomName,
+                                                                    location = resolved.location,
+                                                                    isAutoFavorite = prefs.isAutoFavoriteLessonLocation,
+                                                                    isUpdatePreferred = true
+                                                                )
+                                                                hapticFeedback.performHapticFeedback(
+                                                                    HapticFeedbackType.Confirm
+                                                                )
+                                                                snackbarHost.displaySnackbar(
+                                                                    "已切换当前教室：${resolved.roomName}",
+                                                                    coroutineScope
+                                                                )
+                                                            } else {
+                                                                snackbarHost.displaySnackbar(
+                                                                    "未找到当前上课教室，请先在课表中维护教室坐标",
+                                                                    coroutineScope
+                                                                )
+                                                            }
+                                                        }.onFailure { throwable ->
+                                                            if (throwable is CancellationException) throw throwable
+                                                            throwable.snackbarReport(
+                                                                snackbarHost,
+                                                                coroutineScope,
+                                                                "切换课表教室位置失败",
+                                                                hapticFeedback
+                                                            )
+                                                        }
+                                                        isResolvingLessonLocation = false
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(
+                                                    horizontal = 10.dp,
+                                                    vertical = 6.dp
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1.25f)
+                                                    .height(38.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_map_pinned),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    if (isResolvingLessonLocation) "匹配中..." else "课表定位",
+                                                    fontSize = 13.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                     }
+                                }
                                     item {
                                         HomeLocationCard(
                                             onOpenMapManager = navToFavoriteLocationSetting
@@ -948,8 +788,9 @@ fun CourseListScreen(
                                                     it, context, activitiesData.toList()
                                                 )
                                         }
-                                }.onFailure {
-                                    it.snackbarReport(
+                                }.onFailure { throwable ->
+                                    if (throwable is CancellationException) throw throwable
+                                    throwable.snackbarReport(
                                         snackbarHost,
                                         coroutineScope,
                                         "获取课程列表失败",
@@ -972,7 +813,6 @@ fun CourseListScreen(
                     }
                 }
             }
-        }
         AnimatedVisibility(
             isQRCodeScanning,
             enter = slideInHorizontally(
@@ -1011,6 +851,7 @@ fun CourseListScreen(
                             isQRCodeScanning = false
                             navToSignActivityDestination(scannedDestination)
                         }.onFailure { throwable ->
+                            if (throwable is CancellationException) throw throwable
                             (throwable as? ChaoxingQRCodeSigner.QRCodeParseException)?.let {
                                 if (isDevelopedMode)
                                     snackbarHost.displaySnackbar(it.rawValue, coroutineScope)
@@ -1136,46 +977,6 @@ private fun SignActivityPromptCard(
                         Text("签到", fontSize = 12.sp)
                     }
                 }
-            }
-        }
-    }
-}
-
-private fun parseChangelogToAnnotatedString(
-    raw: String,
-    gray: Color
-): AnnotatedString {
-    var boldDepth = 0
-    var italicDepth = 0
-    var underlineDepth = 0
-    var grayDepth = 0
-    fun currentStyle() = SpanStyle(
-        fontWeight = if (boldDepth > 0) FontWeight.Bold else null,
-        fontStyle = if (italicDepth > 0) FontStyle.Italic else null,
-        textDecoration = if (underlineDepth > 0) TextDecoration.Underline else null,
-        color = if (grayDepth > 0) gray else Color.Unspecified
-    )
-    return buildAnnotatedString {
-        var pos = 0
-        Regex("<(/?)([biug])>", RegexOption.IGNORE_CASE).findAll(raw).forEach { match ->
-            if (match.range.first > pos) {
-                withStyle(currentStyle()) {
-                    append(raw.substring(pos, match.range.first))
-                }
-            }
-            val isClosing = match.groupValues[1] == "/"
-            val delta = if (isClosing) -1 else 1
-            when (match.groupValues[2].lowercase()) {
-                "b" -> boldDepth = (boldDepth + delta).coerceAtLeast(0)
-                "i" -> italicDepth = (italicDepth + delta).coerceAtLeast(0)
-                "u" -> underlineDepth = (underlineDepth + delta).coerceAtLeast(0)
-                "g" -> grayDepth = (grayDepth + delta).coerceAtLeast(0)
-            }
-            pos = match.range.last + 1
-        }
-        if (pos < raw.length) {
-            withStyle(currentStyle()) {
-                append(raw.substring(pos))
             }
         }
     }

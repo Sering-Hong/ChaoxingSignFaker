@@ -72,7 +72,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -84,20 +83,15 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingCourseHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpClient
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpRequesterPool
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingOtherUserHelper.getSessionPuid
-import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingSignHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CameraComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerParams
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CenterCircularProgressIndicator
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NetworkExceptionComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NotReadyToSignNoticeComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.OldSignVersionWarningTips
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.OtherUserSelectorComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignOutRedirectTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignPotentialWarningTips
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SnackbarAlertDialog
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SponsorPopupDialog
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SwitchToChaoxingAppUiStyleTipsDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.cloneSessionGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.httpClientGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingOtherUserSession
@@ -175,13 +169,8 @@ fun PhotoSignScreen(
     var isImage by remember { mutableStateOf<Boolean?>(null) }
     var signActivityStatus by remember { mutableStateOf<ChaoxingSignActivityStatus?>(null) }
     var isChaoxingAppUiStyle by remember { mutableStateOf(false) }
-    var isShowSwitchToChaoxingAppUiStyleTips by remember { mutableStateOf(false) }
     var isForSelf by remember { mutableStateOf(false) }
-    var isSponsor by remember { mutableStateOf(false) }
     var signoffEntity by remember { mutableStateOf<ChaoxingSignOutEntity?>(null) }
-    if (isSponsor) {
-        SponsorPopupDialog()
-    }
     var captchaValidateParams by remember {
         mutableStateOf<CaptchaHandlerParams<ChaoxingPhotoSigner>>(null)
     }
@@ -198,8 +187,6 @@ fun PhotoSignScreen(
     LaunchedEffect(Unit) {
         context.chaoxingDataStore.data.first().let {
             isChaoxingAppUiStyle = it.preferences.isChaoxingAppUiStyle
-            isShowSwitchToChaoxingAppUiStyleTips =
-                !it.learntTooltips.showSwitchToChaoxingAppUiStyleTips
         }
         isFetchedFailure = runCatching {
             val data = if (destination.isCloneSession) {
@@ -359,13 +346,8 @@ fun PhotoSignScreen(
                                                 )
                                             }
                                         },
-                                        onAllSigningFinished = { isSuccessful ->
+                                        onAllSigningFinished = { _ ->
                                             isSigning.value = false
-                                            if (isSuccessful)
-                                                coroutineScope.launch {
-                                                    delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                                    isSponsor = true
-                                                }
                                         }, userSelections = userSelections,
                                         signStatus = signStatus
                                     )
@@ -379,20 +361,12 @@ fun PhotoSignScreen(
                                     userSelections = userSelections,
                                     isSigning = isSigning,
                                     prefixTipsContent = {
-                                        if (destination.isOldSignVersion)
-                                            OldSignVersionWarningTips()
                                         if (signoffEntity != null)
                                             SignOutRedirectTips(
                                                 signoffEntity!!
                                             ) {
                                                 navToOtherSign(it)
                                             }
-                                        if (destination.startTime != null)
-                                            SignPotentialWarningTips(
-                                                destination.startTime,
-                                                destination.endTime,
-                                                destination.isLate
-                                            )
                                     },
                                     isCloneSession = destination.isCloneSession,
                                     onRetrySignAction = { index, session, bypassChecking ->
@@ -568,14 +542,8 @@ fun PhotoSignScreen(
                                         }
 
                                     },
-                                    onAllSigningFinished = { isSuccessful ->
+                                    onAllSigningFinished = { _ ->
                                         isSigning.value = false
-                                        if (isSuccessful) {
-                                            coroutineScope.launch {
-                                                delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                                isSponsor = true
-                                            }
-                                        }
                                     },
                                     destination = destination,
                                     userSelections = userSelections,
@@ -600,20 +568,12 @@ fun PhotoSignScreen(
                                         userSelections = userSelections,
                                         isSigning = isSigning,
                                         prefixTipsContent = {
-                                            if (destination.isOldSignVersion)
-                                                OldSignVersionWarningTips()
                                             if (signoffEntity != null)
                                                 SignOutRedirectTips(
                                                     signoffEntity!!
                                                 ) {
                                                     navToOtherSign(it)
                                                 }
-                                            if (destination.startTime != null)
-                                                SignPotentialWarningTips(
-                                                    destination.startTime,
-                                                    destination.endTime,
-                                                    destination.isLate
-                                                )
                                         },
                                         onRetrySignAction = { index, session, bypassChecking ->
                                             signHandler.retryOtherUserSigning(
@@ -714,15 +674,6 @@ fun PhotoSignScreen(
                                             isSigning.value = false
                                             isCamera = false
                                         }
-                                        if (isShowSwitchToChaoxingAppUiStyleTips) {
-                                            SwitchToChaoxingAppUiStyleTipsDialog(
-                                                onSelect = { selected ->
-                                                    isChaoxingAppUiStyle = selected
-                                                    isShowSwitchToChaoxingAppUiStyleTips =
-                                                        false
-                                                }
-                                            )
-                                        } else {
                                         var imageIndex by remember {
                                             mutableIntStateOf(
                                                 0
@@ -800,7 +751,6 @@ fun PhotoSignScreen(
                                                     isShowPhotoConfirmDialog = true
                                                 }
                                             }
-                                        }
                                         }
                                     }
                                 }
@@ -1018,13 +968,6 @@ fun PhotoSignScreen(
                         }, isExpiredSign = c == ChaoxingSignActivityStatus.EXPIRED) {
                             navBack()
                         }
-                        if (destination.startTime != null)
-                            SignPotentialWarningTips(
-                                destination.startTime,
-                                destination.endTime,
-                                destination.isLate,
-                                isPadding = true
-                            )
                     }
                 } else {
                     CenterCircularProgressIndicator()

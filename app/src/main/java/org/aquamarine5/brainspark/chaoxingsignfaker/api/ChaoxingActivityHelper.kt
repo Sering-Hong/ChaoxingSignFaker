@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -56,30 +57,37 @@ object ChaoxingActivityHelper {
             ).build()
         ).execute().use {
             it.checkResponseThrowException()
-            val jsonResult = JSONObject.parseObject(it.body.string()).getJSONObject("data")
+            val jsonResult = JSONObject.parseObject(it.body.string())?.getJSONObject("data")
             (jsonResult?.getJSONArray("activeList") ?: return@withContext null).asSequence()
-                .map { activity ->
-                    activity as JSONObject
+                .mapNotNull { activity ->
+                    activity as? JSONObject
                 }.firstOrNull { activity ->
-                    (activity.getInteger("type") == 2 || activity.getInteger("type") == 74) &&
-                            activity.getInteger("status") == 1 &&
-                            activity.getLong("startTime") + AVAILABLE_INTERVAL > System.currentTimeMillis()
+                    val type = activity.getIntValue("type")
+                    val status = activity.getIntValue("status")
+                    val startTime = activity.getLongValue("startTime")
+                    val activeId = activity.getLongValue("id")
+                    activeId > 0L &&
+                        (type == 2 || type == 74) &&
+                        status == 1 &&
+                        startTime + AVAILABLE_INTERVAL > System.currentTimeMillis()
                 }?.let { activity ->
+                    val activeId = activity.getLongValue("id")
+                    val startTime = activity.getLongValue("startTime")
                     RecommendActivityEntity(
-                        CoroutineScope(Dispatchers.IO).async(
+                        CoroutineScope(SupervisorJob() + Dispatchers.IO).async(
                             start = CoroutineStart.LAZY
                         ) {
                             ChaoxingSignHelper.getRedirectDestination(
-                                activity.getLong("id"),
+                                activeId,
                                 classId,
                                 courseId
                             )
                         },
-                        activity.getLong("startTime"),
+                        startTime,
                         ChaoxingCourseHelper.queryClassName(client, classId),
                         classId,
                         courseId,
-                        activity.getString("nameOne")
+                        activity.getString("nameOne").orEmpty()
                     )
                 }
         }
@@ -143,33 +151,36 @@ object ChaoxingActivityHelper {
                         fullJson?.getString("errorMsg") ?: "解析课程数据失败",
                         data = responseBody
                     )
-                val activeList = jsonResult.getJSONArray("activeList")?.map { activity ->
-                    activity as JSONObject
+                val activeList = jsonResult.getJSONArray("activeList")?.mapNotNull { activity ->
+                    activity as? JSONObject
                 }?.filter { activity ->
-                    activity.getInteger("type") == 2 || activity.getInteger("type") == 74
+                    val type = activity.getIntValue("type")
+                    type == 2 || type == 74
                 } ?: throw ChaoxingParseDataException(
                     fullJson.getString("errorMsg") ?: "解析课程数据失败",
                     data = jsonResult.toJSONString()
                 )
+                val extJson = jsonResult.getJSONObject("ext")?.toString().orEmpty()
                 val signActivities = List(activeList.size) { i ->
                     val activity = activeList[i]
                     runCatching {
                         ChaoxingSignActivityEntity(
-                            activity.getLong("startTime"),
-                            activity.getLong("endTime"),
-                            activity.getInteger("userStatus"),
-                            activity.getString("otherId"),
-                            activity.getInteger("isLook") == 1,
-                            activity.getInteger("type"),
-                            activity.getInteger("activeType"),
-                            activity.getString("nameOne"),
-                            activity.getLong("id"),
-                            activity.getInteger("status"),
-                            activity.getString("nameFour"),
+                            activity.getLongValue("startTime"),
+                            activity.getLongValue("endTime"),
+                            activity.getIntValue("userStatus"),
+                            activity.getString("otherId").orEmpty(),
+                            activity.getIntValue("isLook") == 1,
+                            activity.getIntValue("type"),
+                            activity.getIntValue("activeType"),
+                            activity.getString("nameOne").orEmpty(),
+                            activity.getLongValue("id"),
+                            activity.getIntValue("status"),
+                            activity.getString("nameFour").orEmpty(),
                             course,
-                            jsonResult.getJSONObject("ext").toString()
+                            extJson
                         )
                     }.getOrElse {
+                        if (it is CancellationException) throw it
                         throw ChaoxingParseDataException(
                             "解析课程活动数据失败：${it.message}",
                             it,
@@ -179,11 +190,12 @@ object ChaoxingActivityHelper {
                 }
                 runCatching {
                     ChaoxingCourseActivitiesEntity(
-                        jsonResult.getJSONObject("ext").toString(),
+                        extJson,
                         course,
                         signActivities
                     )
                 }.getOrElse {
+                    if (it is CancellationException) throw it
                     throw ChaoxingParseDataException(
                         "解析课程活动数据失败: ${it.message}",
                         it,

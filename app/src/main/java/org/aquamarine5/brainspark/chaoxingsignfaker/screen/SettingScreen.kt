@@ -6,20 +6,19 @@
 
 package org.aquamarine5.brainspark.chaoxingsignfaker.screen
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -89,26 +88,21 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.BuildConfig
 import org.aquamarine5.brainspark.chaoxingsignfaker.R
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingDeviceInfoHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpClient
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.AnalyserCard
+import org.aquamarine5.brainspark.chaoxingsignfaker.components.CampusLocationTransferDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CurrentDataStoreDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SnackbarAlertDialog
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SponsorAlertDialog
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SwitchToChaoxingAppUiStyleTipsDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.chaoxingClientInfo
 import org.aquamarine5.brainspark.chaoxingsignfaker.entity.ChaoxingClientInfo
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalImageLoader
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalSnackbarHostState
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.OnlyAppDevelopedMode
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.SignNotificationHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.UMengHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.chaoxingDataStore
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.displaySnackbar
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.isDevelopedMode
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.sentryReport
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.snackbarReport
-import org.aquamarine5.brainspark.stackbricks.StackbricksComponent
-import org.aquamarine5.brainspark.stackbricks.StackbricksEventTrigger
-import org.aquamarine5.brainspark.stackbricks.StackbricksService
-import org.aquamarine5.brainspark.stackbricks.StackbricksVersionData
 
 @Serializable
 object SettingGraphDestination
@@ -130,9 +124,9 @@ var isAllowExternalQuerySettingTipsRequested by mutableStateOf(false)
 
 @Composable
 fun SettingScreen(
-    stackbricksService: StackbricksService,
     naviToLoginScreen: () -> Unit,
-    naviToFavoriteLocationSetting: () -> Unit = {}
+    naviToFavoriteLocationSetting: () -> Unit = {},
+    naviToTimetableScreen: () -> Unit = {}
 ) {
     val imageLoader = LocalImageLoader.current
     val context = LocalContext.current
@@ -143,17 +137,12 @@ fun SettingScreen(
     val displayUserEntity = activeClient?.userEntity
     val dataStoreState by context.chaoxingDataStore.data.collectAsState(initial = null)
     val savedLocationCount = dataStoreState?.locationsCount ?: 0
-    val totalSignCount = dataStoreState?.analysis?.let {
-        it.photoSign + it.locationSign + it.qrcodeSign + it.clickSign + it.gestureSign + it.passwordSign
-    } ?: 0
+    val lessonCount = dataStoreState?.classSchedule?.lessonsCount ?: 0
     val currentSchoolName = remember(activeClient, activeClient?.configuredFid) {
         activeClient?.let { client ->
             client.userEntity.fidList.firstOrNull { it.first == client.configuredFid }?.second
         }
     }
-
-    fun currentClientName() =
-        (ChaoxingHttpClient.cloneInstance ?: ChaoxingHttpClient.instance)?.name.orEmpty()
 
     var isShowSignoffDialog by remember { mutableStateOf(false) }
     var isBypassBlockedChecking by remember { mutableStateOf(false) }
@@ -161,12 +150,25 @@ fun SettingScreen(
     var isIgnoreAllConsistentDeviceCodeComponents by remember { mutableStateOf(false) }
     var isAllowExternalProviderFetchInformation by remember { mutableStateOf(false) }
     var isChaoxingAppUiStyle by remember { mutableStateOf(false) }
-    var isSwitchToChaoxingAppUiStyleTipsDialogVisible by remember { mutableStateOf(false) }
     var isExternalProviderInformationTipsDialogVisible by remember { mutableStateOf(false) }
     var isUiDevelopedMode by remember { mutableStateOf(isDevelopedMode) }
-    var isShowSponsorDialog by remember { mutableStateOf(false) }
     var isShowCustomizeClientDialog by remember { mutableStateOf(false) }
-    var isAnalyserExpanded by remember { mutableStateOf(false) }
+    var isShowLocationTransferDialog by remember { mutableStateOf(false) }
+    var isSignNotificationEnabled by remember { mutableStateOf(true) }
+    var isAutoMatchLessonLocation by remember { mutableStateOf(true) }
+    var isAutoFavoriteLessonLocation by remember { mutableStateOf(true) }
+    var isQuickSkipMapWhenRoomKnown by remember { mutableStateOf(true) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (!isGranted) {
+            snackbarHostState.displaySnackbar(
+                "未授予通知权限，请在系统设置中开启以接收签到提醒",
+                coroutineScope
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         context.chaoxingDataStore.data.first().apply {
@@ -176,14 +178,94 @@ fun SettingScreen(
             isAllowExternalProviderFetchInformation =
                 preferences.isAllowExternalProviderFetchInformation
             isChaoxingAppUiStyle = preferences.isChaoxingAppUiStyle
+            isSignNotificationEnabled = preferences.isSignNotificationEnabled
+            isAutoMatchLessonLocation = preferences.isAutoMatchLessonLocation
+            isAutoFavoriteLessonLocation = preferences.isAutoFavoriteLessonLocation
+            isQuickSkipMapWhenRoomKnown = preferences.isQuickSkipMapWhenRoomKnown
         }
         if (isAllowExternalQuerySettingTipsRequested) {
             isAllowExternalQuerySettingTipsRequested = false
             isExternalProviderInformationTipsDialogVisible = true
         }
-        launch(Dispatchers.IO) {
+    }
+
+    fun setSignNotificationEnabled(isChecked: Boolean) {
+        isSignNotificationEnabled = isChecked
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+        if (isChecked) {
+            SignNotificationHelper.ensureChannel(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !SignNotificationHelper.isNotificationPermissionGranted(context)
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        coroutineScope.launch(Dispatchers.IO) {
             runCatching {
-                stackbricksService.deleteTemp()
+                context.chaoxingDataStore.updateData {
+                    it.toBuilder().setPreferences(
+                        it.preferences.toBuilder()
+                            .setIsSignNotificationEnabled(isChecked)
+                            .build()
+                    ).build()
+                }
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
+                throwable.sentryReport()
+            }
+        }
+    }
+
+    fun setAutoMatchLessonLocation(isChecked: Boolean) {
+        isAutoMatchLessonLocation = isChecked
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+        coroutineScope.launch(Dispatchers.IO) {
+            runCatching {
+                context.chaoxingDataStore.updateData {
+                    it.toBuilder().setPreferences(
+                        it.preferences.toBuilder()
+                            .setIsAutoMatchLessonLocation(isChecked)
+                            .build()
+                    ).build()
+                }
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
+                throwable.sentryReport()
+            }
+        }
+    }
+
+    fun setAutoFavoriteLessonLocation(isChecked: Boolean) {
+        isAutoFavoriteLessonLocation = isChecked
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+        coroutineScope.launch(Dispatchers.IO) {
+            runCatching {
+                context.chaoxingDataStore.updateData {
+                    it.toBuilder().setPreferences(
+                        it.preferences.toBuilder()
+                            .setIsAutoFavoriteLessonLocation(isChecked)
+                            .build()
+                    ).build()
+                }
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
+                throwable.sentryReport()
+            }
+        }
+    }
+
+    fun setQuickSkipMapWhenRoomKnown(isChecked: Boolean) {
+        isQuickSkipMapWhenRoomKnown = isChecked
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+        coroutineScope.launch(Dispatchers.IO) {
+            runCatching {
+                context.chaoxingDataStore.updateData {
+                    it.toBuilder().setPreferences(
+                        it.preferences.toBuilder()
+                            .setIsQuickSkipMapWhenRoomKnown(isChecked)
+                            .build()
+                    ).build()
+                }
             }.onFailure { throwable ->
                 if (throwable is CancellationException) throw throwable
                 throwable.sentryReport()
@@ -268,15 +350,15 @@ fun SettingScreen(
         }
     }
 
-    if (isShowSponsorDialog) {
-        SponsorAlertDialog {
-            isShowSponsorDialog = false
-        }
-    }
-
     if (isShowCustomizeClientDialog) {
         CustomizeClientDialog(
             onDismiss = { isShowCustomizeClientDialog = false }
+        )
+    }
+
+    if (isShowLocationTransferDialog) {
+        CampusLocationTransferDialog(
+            onDismiss = { isShowLocationTransferDialog = false }
         )
     }
 
@@ -470,16 +552,6 @@ fun SettingScreen(
         )
     }
 
-    if (isSwitchToChaoxingAppUiStyleTipsDialogVisible) {
-        SwitchToChaoxingAppUiStyleTipsDialog(
-            onSelect = {},
-            isSelectionMode = false,
-            onDismiss = {
-                isSwitchToChaoxingAppUiStyleTipsDialogVisible = false
-            }
-        )
-    }
-
     Column(
         modifier = Modifier
             .padding(horizontal = 16.dp)
@@ -557,8 +629,19 @@ fun SettingScreen(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-        SettingSectionTitle("定位与统计")
+        SettingSectionTitle("课表与智能签到")
         SettingsGroupSurface {
+            SettingsNavigationRow(
+                iconRes = R.drawable.ic_calendar_arrow_up,
+                title = "课表管理与教室坐标",
+                subtitle = "管理课程时间、教室坐标与批量预解析",
+                badgeText = if (lessonCount > 0) "$lessonCount 节" else "未导入",
+                onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    naviToTimetableScreen()
+                }
+            )
+            SettingsDivider()
             SettingsNavigationRow(
                 iconRes = R.drawable.ic_map_pinned,
                 title = "收藏的签到位置",
@@ -570,69 +653,43 @@ fun SettingScreen(
                 }
             )
             SettingsDivider()
-            val analyserChevronRotation by animateFloatAsState(
-                targetValue = if (isAnalyserExpanded) 180f else 0f
+            SettingsNavigationRow(
+                iconRes = R.drawable.ic_share,
+                title = "坐标 JSON 导出 / 导入",
+                subtitle = "与畅课互通 (campus_locations_v1)",
+                onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    isShowLocationTransferDialog = true
+                }
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        isAnalyserExpanded = !isAnalyserExpanded
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_chart_column),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "签到统计与排行榜",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        "查看各类型签到次数与排行榜",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (totalSignCount > 0) {
-                    Text(
-                        "$totalSignCount 次",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 6.dp)
-                    )
-                }
-                Icon(
-                    painterResource(R.drawable.ic_arrow_down),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .rotate(analyserChevronRotation)
-                )
-            }
-            AnimatedVisibility(
-                visible = isAnalyserExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                ) {
-                    AnalyserCard()
-                }
-            }
+            SettingsDivider()
+            SettingsSwitchRow(
+                iconRes = R.drawable.ic_mailbox_flag,
+                title = "签到系统通知提醒",
+                isChecked = isSignNotificationEnabled,
+                onCheckedChange = { setSignNotificationEnabled(it) }
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                iconRes = R.drawable.ic_brain_cog,
+                title = "按课表自动匹配教室位置",
+                isChecked = isAutoMatchLessonLocation,
+                onCheckedChange = { setAutoMatchLessonLocation(it) }
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                iconRes = R.drawable.ic_star_fill,
+                title = "签到后自动收藏教室并切为默认位置",
+                isChecked = isAutoFavoriteLessonLocation,
+                onCheckedChange = { setAutoFavoriteLessonLocation(it) }
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                iconRes = R.drawable.ic_locate_fixed,
+                title = "已知教室跳过地图确认直接签到",
+                isChecked = isQuickSkipMapWhenRoomKnown,
+                onCheckedChange = { setQuickSkipMapWhenRoomKnown(it) }
+            )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -660,11 +717,7 @@ fun SettingScreen(
                 iconRes = R.drawable.ic_palette,
                 title = "使用学习通风格界面",
                 isChecked = isChaoxingAppUiStyle,
-                onCheckedChange = { setChaoxingAppUiStyle(it) },
-                onHelpClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    isSwitchToChaoxingAppUiStyleTipsDialogVisible = true
-                }
+                onCheckedChange = { setChaoxingAppUiStyle(it) }
             )
             SettingsDivider()
             SettingsSwitchRow(
@@ -683,37 +736,14 @@ fun SettingScreen(
         ) {
             Column(modifier = Modifier.padding(top = 10.dp)) {
                 var isDataStoreDialogVisible by remember { mutableStateOf(false) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                OutlinedButton(
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        isDataStoreDialogVisible = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            coroutineScope.launch(Dispatchers.IO) {
-                                runCatching {
-                                    context.chaoxingDataStore.updateData {
-                                        it.toBuilder().clearLearntTooltips().build()
-                                    }
-                                }.onFailure { throwable ->
-                                    if (throwable is CancellationException) throw throwable
-                                    throwable.sentryReport()
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("ResetTooltips", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            isDataStoreDialogVisible = true
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("LoadDataStore", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text("LoadDataStore", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (isDataStoreDialogVisible) {
                     CurrentDataStoreDialog(
@@ -724,58 +754,7 @@ fun SettingScreen(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-        SettingSectionTitle("更新与关于")
-        StackbricksComponent(
-            stackbricksService,
-            trigger = object : StackbricksEventTrigger() {
-                override fun onChannelChanged(isTestChannel: Boolean) {
-                    UMengHelper.onStackbricksTestChannelChangedEvent(
-                        context,
-                        currentClientName(),
-                        isTestChannel
-                    )
-                }
-
-                override fun onCheckUpdate(isTestChannel: Boolean) {
-                    UMengHelper.onStackbricksCheckUpdateEvent(
-                        context,
-                        currentClientName()
-                    )
-                }
-
-                override fun onCheckUpdateOnLaunchChanged(isChecked: Boolean) {
-                    UMengHelper.onStackbricksCheckOnLaunchChangedEvent(
-                        context,
-                        currentClientName(),
-                        isChecked
-                    )
-                }
-
-                override fun onDownloadPackage() {
-                }
-
-                override fun onInstallPackage(
-                    isTestChannel: Boolean,
-                    versionData: StackbricksVersionData
-                ) {
-                    if (isTestChannel) {
-                        UMengHelper.onStackbricksInstallTestChannelEvent(
-                            context,
-                            currentClientName(),
-                            versionData
-                        )
-                    } else {
-                        UMengHelper.onStackbricksInstallNewestEvent(
-                            context,
-                            currentClientName(),
-                            versionData
-                        )
-                    }
-                }
-            }
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
+        SettingSectionTitle("关于")
         SettingsGroupSurface {
             SettingsNavigationRow(
                 iconRes = R.drawable.ic_github,
@@ -818,16 +797,6 @@ fun SettingScreen(
                         snackbarHostState.displaySnackbar("无法打开邮件应用", coroutineScope)
                         throwable.sentryReport()
                     }
-                }
-            )
-            SettingsDivider()
-            SettingsNavigationRow(
-                iconRes = R.drawable.ic_coffee,
-                title = "赞赏作者",
-                subtitle = "支持项目维护与服务器开销",
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    isShowSponsorDialog = true
                 }
             )
         }

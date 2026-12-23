@@ -20,10 +20,20 @@ object CoordTransformHelper {
     private const val AXIS = 6378245.0
     private const val EE = 0.00669342162296594323
     private const val EARTH_RADIUS_METERS = 6371000.0
+    private const val BAIDU_SENTINEL_COORD = 4.9E-324
     private val COORD_SPLIT_REGEX = Regex("[,，;；\\s]+")
 
+    fun isValidCoordinates(lat: Double, lng: Double): Boolean =
+        lat.isFinite() &&
+            lng.isFinite() &&
+            abs(lat) <= 90.0 &&
+            abs(lng) <= 180.0 &&
+            !(lat == 0.0 && lng == 0.0) &&
+            lat != BAIDU_SENTINEL_COORD &&
+            lng != BAIDU_SENTINEL_COORD
+
     fun wgs84ToGcj02(lat: Double, lng: Double): Pair<Double, Double> {
-        if (isOutOfChina(lat, lng)) return lat to lng
+        if (!isValidCoordinates(lat, lng) || isOutOfChina(lat, lng)) return lat to lng
         var dLat = transformLat(lng - 105.0, lat - 35.0)
         var dLng = transformLng(lng - 105.0, lat - 35.0)
         val radLat = lat / 180.0 * PI
@@ -36,7 +46,7 @@ object CoordTransformHelper {
     }
 
     fun gcj02ToWgs84(lat: Double, lng: Double): Pair<Double, Double> {
-        if (isOutOfChina(lat, lng)) return lat to lng
+        if (!isValidCoordinates(lat, lng) || isOutOfChina(lat, lng)) return lat to lng
         var wgsLat = lat
         var wgsLng = lng
         repeat(10) {
@@ -53,6 +63,7 @@ object CoordTransformHelper {
     }
 
     fun gcj02ToBd09(lat: Double, lng: Double): Pair<Double, Double> {
+        if (!isValidCoordinates(lat, lng) || isOutOfChina(lat, lng)) return lat to lng
         val z = sqrt(lng * lng + lat * lat) + 0.00002 * sin(lat * X_PI)
         val theta = atan2(lat, lng) + 0.000003 * cos(lng * X_PI)
         val bdLng = z * cos(theta) + 0.0065
@@ -61,6 +72,7 @@ object CoordTransformHelper {
     }
 
     fun bd09ToGcj02(lat: Double, lng: Double): Pair<Double, Double> {
+        if (!isValidCoordinates(lat, lng) || isOutOfChina(lat, lng)) return lat to lng
         val x = lng - 0.0065
         val y = lat - 0.006
         val z = sqrt(x * x + y * y) - 0.00002 * sin(y * X_PI)
@@ -120,15 +132,18 @@ object CoordTransformHelper {
         val first = parts[0].toDoubleOrNull() ?: return null
         val second = parts[1].toDoubleOrNull() ?: return null
         if (!first.isFinite() || !second.isFinite()) return null
-        return when {
+        val candidate = when {
             abs(first) <= 90.0 && abs(second) <= 180.0 -> first to second
             abs(first) > 90.0 && abs(first) <= 180.0 && abs(second) <= 90.0 -> second to first
             else -> null
-        }
+        } ?: return null
+        return candidate.takeIf { isValidCoordinates(it.first, it.second) }
     }
 
     private fun isOutOfChina(lat: Double, lng: Double): Boolean =
-        lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271
+        !lat.isFinite() ||
+            !lng.isFinite() ||
+            lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271
 
     private fun transformLat(x: Double, y: Double): Double {
         var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x))

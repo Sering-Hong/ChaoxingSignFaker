@@ -65,20 +65,15 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.R
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingCourseHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpClient
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingHttpRequesterPool
-import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingSignHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CaptchaHandlerParams
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CenterCircularProgressIndicator
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.CommonCardTip
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.GetLocationComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NetworkExceptionComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.NewFeatureTipsCard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.NotReadyToSignNoticeComponent
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.OldSignVersionWarningTips
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.OtherUserSelectorComponent
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignOutRedirectTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SignPotentialWarningTips
-import org.aquamarine5.brainspark.chaoxingsignfaker.components.SponsorPopupDialog
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.cloneSessionGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.httpClientGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.components.toChaoxingLocationSignEntity
@@ -156,10 +151,6 @@ fun GestureSignScreen(
             client,
             destination
         )
-    }
-    var isSponsor by remember { mutableStateOf(false) }
-    if (isSponsor) {
-        SponsorPopupDialog()
     }
     var captchaValidateParams by remember {
         mutableStateOf<CaptchaHandlerParams<ChaoxingGestureSigner>>(
@@ -263,24 +254,13 @@ fun GestureSignScreen(
                                 signActivityStatus = ChaoxingSignActivityStatus.READY_TO_SIGN
                             }, isExpiredSign = c == ChaoxingSignActivityStatus.EXPIRED
                         ) { navToCourseDetailDestination() }
-
-                        if (destination.startTime != null)
-                            SignPotentialWarningTips(
-                                destination.startTime,
-                                destination.endTime,
-                                destination.isLate,
-                                isPadding = true
-                            )
                     }
                 } else if (c == ChaoxingSignActivityStatus.READY_TO_SIGN) {
                     var isCheckingStatus by remember { mutableStateOf(false) }
                     var text by remember { mutableStateOf("") }
-                    val isDisplayAutoFetchGestureTips = remember { mutableStateOf(false) }
                     var locationData by remember { mutableStateOf<ChaoxingLocationSignEntity?>(null) }
                     LaunchedEffect(Unit) {
                         context.chaoxingDataStore.data.first().let { data ->
-                            isDisplayAutoFetchGestureTips.value =
-                                !data.learntTooltips.fetchGestureSignCodeDirectly
                             if (data.containsClassSelectedLocation(destination.classId)) {
                                 locationData = data.getClassSelectedLocationOrThrow(
                                     destination.classId
@@ -331,20 +311,6 @@ fun GestureSignScreen(
                                     containerColor = Color.DarkGray,
                                     text = "新版本中获取手势签到图案的方法依赖于微信客户端，由于老师在发布签到时禁止了通过微信进行签到，故此签到仍然无法破解获取手势码。"
                                 )
-                            } else {
-                                NewFeatureTipsCard(
-                                    isDisplayAutoFetchGestureTips,
-                                    tipsText = "在新版本中，我们破解了手势签到的签到图案，现在支持一键获取手势图案了！",
-                                    modifier = Modifier.padding(12.dp, 0.dp)
-                                ) {
-                                    context.chaoxingDataStore.updateData {
-                                        it.toBuilder().setLearntTooltips(
-                                            it.learntTooltips.toBuilder()
-                                                .setFetchGestureSignCodeDirectly(true)
-                                                .build()
-                                        ).build()
-                                    }
-                                }
                             }
                             if (destination.isOldSignVersion) {
                                 CommonCardTip(
@@ -597,14 +563,8 @@ fun GestureSignScreen(
                                 ) {
                                     locationData = it
                                 }
-                            }, onAllSigningFinished = { isSuccessful ->
+                            }, onAllSigningFinished = { _ ->
                                 isSigning.value = false
-                                if (isSuccessful) {
-                                    coroutineScope.launch {
-                                        delay(ChaoxingSignHelper.TIMEOUT_SHOW_SPONSOR_AFTER_ALL_SIGNED)
-                                        isSponsor = true
-                                    }
-                                }
                             }, destination = destination
                         )
                     }
@@ -622,20 +582,12 @@ fun GestureSignScreen(
                                 isCloneSession = destination.isCloneSession,
                                 isSigning = isSigning,
                                 prefixTipsContent = {
-                                    if (destination.isOldSignVersion)
-                                        OldSignVersionWarningTips()
                                     if (signoffData != null)
                                         SignOutRedirectTips(
                                             signoffData!!
                                         ) {
                                             navToOtherSign(it)
                                         }
-                                    if (destination.startTime != null)
-                                        SignPotentialWarningTips(
-                                            destination.startTime,
-                                            destination.endTime,
-                                            destination.isLate
-                                        )
                                     if (isMapRequired) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,

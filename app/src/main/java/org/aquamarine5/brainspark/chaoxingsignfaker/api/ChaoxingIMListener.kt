@@ -12,10 +12,13 @@ import com.hyphenate.EMCallBack
 import com.hyphenate.chat.EMClient
 import com.hyphenate.chat.EMMessage
 import com.hyphenate.chat.EMOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingParseDataException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -56,6 +59,7 @@ object ChaoxingIMListener {
             runCatching {
                 EMClient.getInstance().init(context.applicationContext, options)
             }.onFailure {
+                if (it is CancellationException) throw it
                 throw ChaoxingParseDataException("环信 IM SDK 初始化失败", throwable = it)
             }
             registerMessageListener()
@@ -69,7 +73,11 @@ object ChaoxingIMListener {
             registerMessageListener()
             return
         }
-        if (client.isLoggedIn) client.logout(false)
+        if (client.isLoggedIn) {
+            withContext(Dispatchers.IO) {
+                client.logout(false)
+            }
+        }
         suspendCancellableCoroutine { continuation ->
             client.login(imUsername, imPassword, object : EMCallBack {
                 override fun onSuccess() {
@@ -93,6 +101,7 @@ object ChaoxingIMListener {
                 EMClient.getInstance().chatManager()
                     .addMessageListener { messages -> messages.forEach { handleMessage(it) } }
             }.onFailure {
+                if (it is CancellationException) throw it
                 throw ChaoxingParseDataException("注册环信消息监听器失败", throwable = it)
             }
             isMessageListenerRegistered = true
