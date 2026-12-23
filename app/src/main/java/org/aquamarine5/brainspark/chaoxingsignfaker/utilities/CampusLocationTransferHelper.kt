@@ -1,6 +1,7 @@
 package org.aquamarine5.brainspark.chaoxingsignfaker.utilities
 
 import android.content.Context
+import android.net.Uri
 import com.alibaba.fastjson2.JSON
 import com.alibaba.fastjson2.JSONArray
 import com.alibaba.fastjson2.JSONObject
@@ -9,9 +10,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingClassSchedule
 import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingLesson
 import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingLocation
+import org.aquamarine5.brainspark.chaoxingsignfaker.datastore.ChaoxingSignFakerDataStore
+import java.io.ByteArrayOutputStream
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 
 data class LocationTransferResult(
@@ -26,7 +32,23 @@ data class LessonTransferResult(
     val totalCount: Int
 )
 
+data class CampusTransferPreview(
+    val format: String,
+    val lessonCount: Int,
+    val locationCount: Int,
+    val isHasFirstWeekDate: Boolean
+)
+
+data class CampusBundleImportResult(
+    val format: String,
+    val lessonsImported: Int,
+    val lessonsSkipped: Int,
+    val locationsImported: Int,
+    val locationsSkipped: Int
+)
+
 object CampusLocationTransferHelper {
+    const val FORMAT_CAMPUS_BUNDLE_V1 = "campus_bundle_v1"
     const val FORMAT_CAMPUS_LOCATIONS_V1 = "campus_locations_v1"
     const val FORMAT_CAMPUS_LESSONS_V1 = "campus_lessons_v1"
     private const val DUPLICATE_DISTANCE_METERS = 35.0
@@ -45,8 +67,255 @@ object CampusLocationTransferHelper {
         return halfWidth.trim().replace(WHITESPACE_REGEX, " ").lowercase()
     }
 
+    fun previewTransferJson(rawJson: String): Result<CampusTransferPreview> = runCatching {
+        val trimmed = rawJson.trim()
+        requirePredictable(trimmed.isNotEmpty()) { "导入内容不能为空" }
+        val parsed = JSON.parse(trimmed)
+        when (parsed) {
+            is JSONObject -> {
+                val rawFormat = parsed.getString("format")?.trim()?.lowercase().orEmpty()
+                val lessonsArray = parsed.getJSONArray("lessons")
+                val locationsArray = parsed.getJSONArray("locations")
+                    ?: parsed.getJSONArray("favorites")
+                val itemsArray = parsed.getJSONArray("items")
+                val isHasFirstWeekDate = extractFirstWeekDate(parsed) > 0L
+
+                when {
+                    rawFormat == FORMAT_CAMPUS_BUNDLE_V1 ||
+                        (lessonsArray != null && locationsArray != null) -> {
+                        CampusTransferPreview(
+                            format = FORMAT_CAMPUS_BUNDLE_V1,
+                            lessonCount = lessonsArray?.size ?: 0,
+                            locationCount = locationsArray?.size ?: 0,
+                            isHasFirstWeekDate = isHasFirstWeekDate
+                        )
+                    }
+
+                    rawFormat == FORMAT_CAMPUS_LESSONS_V1 || lessonsArray != null -> {
+                        CampusTransferPreview(
+                            format = FORMAT_CAMPUS_LESSONS_V1,
+                            lessonCount = (lessonsArray ?: itemsArray)?.size ?: 0,
+                            locationCount = 0,
+                            isHasFirstWeekDate = isHasFirstWeekDate
+                        )
+                    }
+
+                    rawFormat == FORMAT_CAMPUS_LOCATIONS_V1 || locationsArray != null -> {
+                        CampusTransferPreview(
+                            format = FORMAT_CAMPUS_LOCATIONS_V1,
+                            lessonCount = 0,
+                            locationCount = (locationsArray ?: itemsArray)?.size ?: 0,
+                            isHasFirstWeekDate = false
+                        )
+                    }
+
+                    itemsArray != null -> {
+                        val firstObj = findFirstJsonObject(itemsArray)
+                            ?: throw ChaoxingPredictableException("JSON 的 items 数组为空或格式无效")
+                        when {
+                            isLessonJsonObject(firstObj) -> CampusTransferPreview(
+                                format = FORMAT_CAMPUS_LESSONS_V1,
+                                lessonCount = itemsArray.size,
+                                locationCount = 0,
+                                isHasFirstWeekDate = isHasFirstWeekDate
+                            )
+
+                            isLocationJsonObject(firstObj) -> CampusTransferPreview(
+                                format = FORMAT_CAMPUS_LOCATIONS_V1,
+                                lessonCount = 0,
+                                locationCount = itemsArray.size,
+                                isHasFirstWeekDate = false
+                            )
+
+                            else -> throw ChaoxingPredictableException("无法识别的 JSON 内容结构")
+                        }
+                    }
+
+                    else -> throw ChaoxingPredictableException("JSON 中缺少 lessons 或 locations 数组")
+                }
+            }
+
+            is JSONArray -> {
+                requirePredictable(parsed.isNotEmpty()) { "JSON 数组不能为空" }
+                val firstObj = findFirstJsonObject(parsed)
+                    ?: throw ChaoxingPredictableException("JSON 数组中没有有效对象")
+                when {
+                    isLessonJsonObject(firstObj) -> CampusTransferPreview(
+                        format = FORMAT_CAMPUS_LESSONS_V1,
+                        lessonCount = parsed.size,
+                        locationCount = 0,
+                        isHasFirstWeekDate = false
+                    )
+
+                    isLocationJsonObject(firstObj) -> CampusTransferPreview(
+                        format = FORMAT_CAMPUS_LOCATIONS_V1,
+                        lessonCount = 0,
+                        locationCount = parsed.size,
+                        isHasFirstWeekDate = false
+                    )
+
+                    else -> throw ChaoxingPredictableException("无法识别该 JSON 数组为课表或坐标")
+                }
+            }
+
+            else -> throw ChaoxingPredictableException("无效的 JSON 格式")
+        }
+    }.onFailure { throwable ->
+        if (throwable is CancellationException) throw throwable
+    }
+
+    suspend fun importAnyJson(
+        context: Context,
+        rawJson: String,
+        isReplaceExistingLessons: Boolean = false
+    ): Result<CampusBundleImportResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val preview = previewTransferJson(rawJson).getOrThrow()
+            when (preview.format) {
+                FORMAT_CAMPUS_BUNDLE_V1 -> {
+                    val parsed = JSON.parse(rawJson.trim()) as? JSONObject
+                        ?: throw ChaoxingPredictableException("无效的联包 JSON 格式")
+                    val lessonsArray = parsed.getJSONArray("lessons")
+                    val locationsArray = parsed.getJSONArray("locations")
+                        ?: parsed.getJSONArray("favorites")
+                    var lessonsImported = 0
+                    var lessonsSkipped = 0
+                    if (lessonsArray != null && lessonsArray.isNotEmpty()) {
+                        val lessonResult = importLessonsJson(
+                            context = context,
+                            rawJson = rawJson,
+                            isReplaceExisting = isReplaceExistingLessons
+                        ).getOrThrow()
+                        lessonsImported = lessonResult.importedCount
+                        lessonsSkipped = lessonResult.skippedCount
+                    }
+                    var locationsImported = 0
+                    var locationsSkipped = 0
+                    if (locationsArray != null && locationsArray.isNotEmpty()) {
+                        val locationResult = importLocationsJson(
+                            context = context,
+                            rawJson = rawJson
+                        ).getOrThrow()
+                        locationsImported = locationResult.importedCount
+                        locationsSkipped = locationResult.skippedCount
+                    }
+                    CampusBundleImportResult(
+                        format = FORMAT_CAMPUS_BUNDLE_V1,
+                        lessonsImported = lessonsImported,
+                        lessonsSkipped = lessonsSkipped,
+                        locationsImported = locationsImported,
+                        locationsSkipped = locationsSkipped
+                    )
+                }
+
+                FORMAT_CAMPUS_LESSONS_V1 -> {
+                    val lessonResult = importLessonsJson(
+                        context = context,
+                        rawJson = rawJson,
+                        isReplaceExisting = isReplaceExistingLessons
+                    ).getOrThrow()
+                    CampusBundleImportResult(
+                        format = FORMAT_CAMPUS_LESSONS_V1,
+                        lessonsImported = lessonResult.importedCount,
+                        lessonsSkipped = lessonResult.skippedCount,
+                        locationsImported = 0,
+                        locationsSkipped = 0
+                    )
+                }
+
+                FORMAT_CAMPUS_LOCATIONS_V1 -> {
+                    val locationResult = importLocationsJson(
+                        context = context,
+                        rawJson = rawJson
+                    ).getOrThrow()
+                    CampusBundleImportResult(
+                        format = FORMAT_CAMPUS_LOCATIONS_V1,
+                        lessonsImported = 0,
+                        lessonsSkipped = 0,
+                        locationsImported = locationResult.importedCount,
+                        locationsSkipped = locationResult.skippedCount
+                    )
+                }
+
+                else -> throw ChaoxingPredictableException("不支持的导入格式：${preview.format}")
+            }
+        }.onFailure { throwable ->
+            if (throwable is CancellationException) throw throwable
+        }
+    }
+
+    suspend fun exportCampusBundleJson(context: Context): String = withContext(Dispatchers.IO) {
+        val dataStore = context.chaoxingDataStore.data.first()
+        val root = JSONObject().apply {
+            put("format", FORMAT_CAMPUS_BUNDLE_V1)
+            put("exportedAt", Instant.now().toString())
+            put("source", "ChaoxingSignFaker")
+            put("firstWeekDate", dataStore.classSchedule.firstWeekDate)
+            put("lessons", buildLessonsJsonArray(dataStore.classSchedule))
+            put("locations", buildLocationsJsonArray(dataStore))
+        }
+        JSON.toJSONString(root, JSONWriter.Feature.PrettyFormat)
+    }
+
+    suspend fun readTextFromUri(
+        context: Context,
+        uri: Uri,
+        maxBytes: Int = 2 * 1024 * 1024
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val inputStream = context.contentResolver.openInputStream(uri)
+            requirePredictable(inputStream != null) { "无法打开所选文件" }
+            inputStream.use { stream ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var totalBytes = 0
+                while (true) {
+                    val readCount = stream.read(buffer)
+                    if (readCount <= 0) break
+                    totalBytes += readCount
+                    requirePredictable(totalBytes <= maxBytes) {
+                        "文件体积过大，超过 ${maxBytes / (1024 * 1024)} MB 限制"
+                    }
+                    output.write(buffer, 0, readCount)
+                }
+                String(output.toByteArray(), Charsets.UTF_8)
+            }
+        }.onFailure { throwable ->
+            if (throwable is CancellationException) throw throwable
+        }
+    }
+
+    fun formatImportSummary(result: CampusBundleImportResult): String {
+        val parts = mutableListOf<String>()
+        if (result.format == FORMAT_CAMPUS_BUNDLE_V1 || result.format == FORMAT_CAMPUS_LESSONS_V1) {
+            if (result.lessonsImported > 0 || result.lessonsSkipped > 0 || result.format == FORMAT_CAMPUS_LESSONS_V1) {
+                parts.add("课程新增 ${result.lessonsImported} 节、跳过 ${result.lessonsSkipped} 节")
+            }
+        }
+        if (result.format == FORMAT_CAMPUS_BUNDLE_V1 || result.format == FORMAT_CAMPUS_LOCATIONS_V1) {
+            if (result.locationsImported > 0 || result.locationsSkipped > 0 || result.format == FORMAT_CAMPUS_LOCATIONS_V1) {
+                parts.add("坐标新增 ${result.locationsImported} 个、跳过 ${result.locationsSkipped} 个")
+            }
+        }
+        return if (parts.isEmpty()) {
+            "导入完成，未检测到新增数据"
+        } else {
+            "导入完成：" + parts.joinToString("；")
+        }
+    }
+
     suspend fun exportLocationsJson(context: Context): String = withContext(Dispatchers.IO) {
         val dataStore = context.chaoxingDataStore.data.first()
+        val root = JSONObject().apply {
+            put("format", FORMAT_CAMPUS_LOCATIONS_V1)
+            put("exportedAt", Instant.now().toString())
+            put("source", "ChaoxingSignFaker")
+            put("locations", buildLocationsJsonArray(dataStore))
+        }
+        JSON.toJSONString(root, JSONWriter.Feature.PrettyFormat)
+    }
+
+    private fun buildLocationsJsonArray(dataStore: ChaoxingSignFakerDataStore): JSONArray {
         val roomByLocationKey = mutableMapOf<String, String>()
         dataStore.roomRememberedLocationMap.forEach { (roomKey, loc) ->
             val coordKey = "${loc.latitude}:${loc.longitude}"
@@ -91,14 +360,7 @@ object CampusLocationTransferHelper {
             }
             locationsArray.add(entry)
         }
-
-        val root = JSONObject().apply {
-            put("format", FORMAT_CAMPUS_LOCATIONS_V1)
-            put("exportedAt", Instant.now().toString())
-            put("source", "ChaoxingSignFaker")
-            put("locations", locationsArray)
-        }
-        JSON.toJSONString(root, JSONWriter.Feature.PrettyFormat)
+        return locationsArray
     }
 
     suspend fun importLocationsJson(
@@ -204,6 +466,16 @@ object CampusLocationTransferHelper {
 
     suspend fun exportLessonsJson(context: Context): String = withContext(Dispatchers.IO) {
         val schedule = context.chaoxingDataStore.data.first().classSchedule
+        val root = JSONObject().apply {
+            put("format", FORMAT_CAMPUS_LESSONS_V1)
+            put("exportedAt", Instant.now().toString())
+            put("firstWeekDate", schedule.firstWeekDate)
+            put("lessons", buildLessonsJsonArray(schedule))
+        }
+        JSON.toJSONString(root, JSONWriter.Feature.PrettyFormat)
+    }
+
+    private fun buildLessonsJsonArray(schedule: ChaoxingClassSchedule): JSONArray {
         val lessonsArray = JSONArray()
         schedule.lessonsList.forEach { lesson ->
             val obj = JSONObject().apply {
@@ -221,13 +493,7 @@ object CampusLocationTransferHelper {
             }
             lessonsArray.add(obj)
         }
-        val root = JSONObject().apply {
-            put("format", FORMAT_CAMPUS_LESSONS_V1)
-            put("exportedAt", Instant.now().toString())
-            put("firstWeekDate", schedule.firstWeekDate)
-            put("lessons", lessonsArray)
-        }
-        JSON.toJSONString(root, JSONWriter.Feature.PrettyFormat)
+        return lessonsArray
     }
 
     suspend fun importLessonsJson(
@@ -239,7 +505,7 @@ object CampusLocationTransferHelper {
             val trimmed = rawJson.trim()
             requirePredictable(trimmed.isNotEmpty()) { "课表 JSON 不能为空" }
             val parsed = JSON.parse(trimmed)
-            val firstWeekDateFromJson = (parsed as? JSONObject)?.getLongValue("firstWeekDate") ?: 0L
+            val firstWeekDateFromJson = (parsed as? JSONObject)?.let { extractFirstWeekDate(it) } ?: 0L
             val itemsArray: JSONArray = when (parsed) {
                 is JSONArray -> parsed
                 is JSONObject -> {
@@ -282,7 +548,7 @@ object CampusLocationTransferHelper {
                         .setStartMinuteOfDay(startMinute)
                         .setEndMinuteOfDay(endMinute)
                         .setLocation(extractString(obj, "location", "room", "classroom").orEmpty())
-                        .setWeeks(extractString(obj, "weeks") ?: "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20")
+                        .setWeeks(extractWeeks(obj))
                         .build()
                 )
             }
@@ -315,7 +581,7 @@ object CampusLocationTransferHelper {
                         importedCount++
                     }
                 }
-                if (firstWeekDateFromJson > 0L && scheduleBuilder.firstWeekDate <= 0L) {
+                if (firstWeekDateFromJson > 0L && (isReplaceExisting || scheduleBuilder.firstWeekDate <= 0L)) {
                     scheduleBuilder.setFirstWeekDate(firstWeekDateFromJson)
                 }
                 scheduleBuilder.setLastFetchTimestamp(System.currentTimeMillis())
@@ -438,6 +704,45 @@ object CampusLocationTransferHelper {
         return hour * 60 + minute
     }
 
+    private fun findFirstJsonObject(array: JSONArray): JSONObject? {
+        for (index in 0 until array.size) {
+            val obj = array.getJSONObject(index)
+            if (obj != null) return obj
+        }
+        return null
+    }
+
+    private fun isLessonJsonObject(obj: JSONObject): Boolean =
+        obj.containsKey("dayOfWeek") ||
+            obj.containsKey("courseName") ||
+            obj.containsKey("startTime") ||
+            obj.containsKey("startMinuteOfDay")
+
+    private fun isLocationJsonObject(obj: JSONObject): Boolean =
+        (obj.containsKey("latitude") || obj.containsKey("lat")) &&
+            (obj.containsKey("longitude") || obj.containsKey("lng") || obj.containsKey("lon"))
+
+    private fun extractFirstWeekDate(obj: JSONObject): Long {
+        val raw = obj.get("firstWeekDate") ?: return 0L
+        return when (raw) {
+            is Number -> raw.toLong()
+            is String -> {
+                val trimmed = raw.trim()
+                trimmed.toLongOrNull() ?: runCatching {
+                    LocalDate.parse(trimmed)
+                        .atStartOfDay(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                }.getOrElse { throwable ->
+                    if (throwable is CancellationException) throw throwable
+                    0L
+                }
+            }
+
+            else -> 0L
+        }
+    }
+
     private fun resolveMinuteOfDay(obj: JSONObject, minuteKey: String, timeKey: String): Int? {
         if (obj.containsKey(minuteKey)) {
             val raw = obj.getIntValue(minuteKey)
@@ -467,6 +772,18 @@ object CampusLocationTransferHelper {
             if (parsed != null) return parsed
         }
         return null
+    }
+
+    private fun extractWeeks(obj: JSONObject): String {
+        val raw = obj.get("weeks")
+        if (raw is JSONArray) {
+            val joined = (0 until raw.size)
+                .mapNotNull { raw.get(it)?.toString()?.trim()?.takeIf { item -> item.isNotEmpty() } }
+                .joinToString(",")
+            if (joined.isNotEmpty()) return joined
+        }
+        return extractString(obj, "weeks")
+            ?: "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20"
     }
 
     private fun extractString(obj: JSONObject, vararg keys: String): String? {

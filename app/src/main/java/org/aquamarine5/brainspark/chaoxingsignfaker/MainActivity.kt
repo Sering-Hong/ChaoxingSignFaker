@@ -8,6 +8,7 @@ package org.aquamarine5.brainspark.chaoxingsignfaker
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Debug
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,6 +71,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.content.IntentCompat
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -90,6 +94,7 @@ import io.sentry.exception.SentryHttpClientException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.aquamarine5.brainspark.chaoxingsignfaker.api.ChaoxingCourseHelper
@@ -141,6 +146,7 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.screen.WelcomeScreen
 import org.aquamarine5.brainspark.chaoxingsignfaker.screen.isAllowExternalQuerySettingTipsRequested
 import org.aquamarine5.brainspark.chaoxingsignfaker.screen.isAlwaysForceSign
 import org.aquamarine5.brainspark.chaoxingsignfaker.ui.theme.ChaoxingSignFakerTheme
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.CampusLocationTransferHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingParseDataException
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.ChaoxingUserSessionOutdatedException
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalImageLoader
@@ -149,11 +155,13 @@ import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.LocalSnackbarHostS
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.SignNotificationHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.UMengHelper
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.chaoxingDataStore
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.displaySnackbar
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.isDevelopedMode
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.requirePredictable
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.getDataErrorMsg
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.installBaiduMapGlCrashGuard
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.sentryReport
+import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.snackbarReport
 import org.aquamarine5.brainspark.chaoxingsignfaker.utilities.toastReport
 import java.security.MessageDigest
 import kotlin.reflect.typeOf
@@ -161,11 +169,18 @@ import kotlin.reflect.typeOf
 class MainActivity : ComponentActivity() {
     companion object {
         const val INTENT_EXTRA_EXIT_FLAG = "intent_extra_exit_flag"
+        const val ACTION_IMPORT_CAMPUS_BUNDLE =
+            "org.aquamarine5.brainspark.chaoxingsignfaker.action.IMPORT_CAMPUS_BUNDLE"
+        const val EXTRA_CAMPUS_BUNDLE_JSON = "campus_bundle_json"
     }
 
     private var pendingSignRequest by mutableStateOf<ExternalSignRequest?>(null)
 
     private var isPendingOpenAllowExternalQuerySetting by mutableStateOf(false)
+
+    private var pendingCampusTransferJson by mutableStateOf<String?>(null)
+
+    private var pendingCampusTransferUri by mutableStateOf<Uri?>(null)
 
     private fun Intent.clearHandledActionExtras() {
         action = null
@@ -175,6 +190,58 @@ class MainActivity : ComponentActivity() {
         removeExtra("activeId")
         removeExtra("signType")
         removeExtra("courseName")
+    }
+
+    private fun Intent.clearHandledCampusTransferExtras() {
+        action = null
+        data = null
+        removeExtra(EXTRA_CAMPUS_BUNDLE_JSON)
+        removeExtra(Intent.EXTRA_TEXT)
+        removeExtra(Intent.EXTRA_STREAM)
+    }
+
+    private fun Intent.extractCampusTransferPayload(): Pair<String?, Uri?>? {
+        return when (action) {
+            ACTION_IMPORT_CAMPUS_BUNDLE -> {
+                val json = (getStringExtra(EXTRA_CAMPUS_BUNDLE_JSON)
+                    ?: getStringExtra(Intent.EXTRA_TEXT))
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                val streamUri = IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: data
+                if (json != null || streamUri != null) {
+                    json to streamUri
+                } else {
+                    null
+                }
+            }
+
+            Intent.ACTION_SEND -> {
+                val text = getStringExtra(Intent.EXTRA_TEXT)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                val streamUri = IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
+                if (text != null || streamUri != null) {
+                    text to streamUri
+                } else {
+                    null
+                }
+            }
+
+            else -> null
+        }
+    }
+
+    private fun consumeCampusTransferIntent(targetIntent: Intent) {
+        val transferPayload = targetIntent.extractCampusTransferPayload() ?: return
+        val (jsonText, streamUri) = transferPayload
+        if (jsonText != null) {
+            pendingCampusTransferJson = jsonText
+            pendingCampusTransferUri = null
+        } else if (streamUri != null) {
+            pendingCampusTransferUri = streamUri
+        }
+        targetIntent.clearHandledCampusTransferExtras()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -191,6 +258,7 @@ class MainActivity : ComponentActivity() {
         if (parsedSignRequest != null || isOpenAllowQuerySetting) {
             intent.clearHandledActionExtras()
         }
+        consumeCampusTransferIntent(intent)
         @Suppress("DEPRECATION")
         val versionData = packageManager.getPackageInfo(
             packageName,
@@ -1042,6 +1110,153 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                                val transferCoroutineScope = rememberCoroutineScope()
+                                LaunchedEffect(pendingCampusTransferUri) {
+                                    val targetUri = pendingCampusTransferUri ?: return@LaunchedEffect
+                                    pendingCampusTransferUri = null
+                                    CampusLocationTransferHelper.readTextFromUri(
+                                        applicationContext,
+                                        targetUri
+                                    ).onSuccess { text ->
+                                        if (text.isBlank()) {
+                                            snackbarHostState.displaySnackbar(
+                                                "所选文件内容为空",
+                                                transferCoroutineScope
+                                            )
+                                        } else {
+                                            pendingCampusTransferJson = text
+                                        }
+                                    }.onFailure { throwable ->
+                                        if (throwable is CancellationException) throw throwable
+                                        throwable.toastReport(applicationContext, "读取导入文件失败")
+                                    }
+                                }
+                                val incomingTransferJson = pendingCampusTransferJson
+                                if (incomingTransferJson != null) {
+                                    val previewResult = remember(incomingTransferJson) {
+                                        CampusLocationTransferHelper.previewTransferJson(
+                                            incomingTransferJson
+                                        )
+                                    }
+                                    val preview = previewResult.getOrNull()
+                                    val previewError = previewResult.exceptionOrNull()
+                                    var isReplaceExistingLessons by remember(incomingTransferJson) {
+                                        mutableStateOf(false)
+                                    }
+                                    var isImportingBundle by remember(incomingTransferJson) {
+                                        mutableStateOf(false)
+                                    }
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            if (!isImportingBundle) {
+                                                pendingCampusTransferJson = null
+                                            }
+                                        },
+                                        title = { Text("导入畅课课表 / 坐标") },
+                                        text = {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                if (preview != null) {
+                                                    val firstWeekHint =
+                                                        if (preview.isHasFirstWeekDate) "（含学期首周日期）" else ""
+                                                    Text(
+                                                        "检测到 ${preview.lessonCount} 门课程、${preview.locationCount} 个教室坐标$firstWeekHint",
+                                                        fontSize = 14.sp
+                                                    )
+                                                    if (preview.lessonCount > 0) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(
+                                                                "覆盖已有课表（关闭则合并追加）",
+                                                                fontSize = 13.sp,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            Switch(
+                                                                checked = isReplaceExistingLessons,
+                                                                onCheckedChange = {
+                                                                    isReplaceExistingLessons = it
+                                                                },
+                                                                enabled = !isImportingBundle
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        previewError?.message
+                                                            ?: "无法解析传入的 JSON 内容，请确认格式正确。",
+                                                        fontSize = 13.sp,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(
+                                                onClick = { pendingCampusTransferJson = null },
+                                                enabled = !isImportingBundle
+                                            ) {
+                                                Text("取消")
+                                            }
+                                        },
+                                        confirmButton = {
+                                            if (preview != null) {
+                                                Button(
+                                                    onClick = {
+                                                        if (isImportingBundle) return@Button
+                                                        isImportingBundle = true
+                                                        transferCoroutineScope.launch {
+                                                            CampusLocationTransferHelper.importAnyJson(
+                                                                context = applicationContext,
+                                                                rawJson = incomingTransferJson,
+                                                                isReplaceExistingLessons = isReplaceExistingLessons
+                                                            ).onSuccess { result ->
+                                                                snackbarHostState.displaySnackbar(
+                                                                    CampusLocationTransferHelper.formatImportSummary(
+                                                                        result
+                                                                    ),
+                                                                    transferCoroutineScope
+                                                                )
+                                                                pendingCampusTransferJson = null
+                                                                if (destination != null &&
+                                                                    destination !is LoginDestination &&
+                                                                    destination !is WelcomeDestination &&
+                                                                    ChaoxingHttpClient.instance != null
+                                                                ) {
+                                                                    runCatching {
+                                                                        navController.navigate(
+                                                                            TimetableDestination
+                                                                        ) {
+                                                                            launchSingleTop = true
+                                                                        }
+                                                                    }.onFailure { throwable ->
+                                                                        if (throwable is CancellationException) throw throwable
+                                                                        throwable.sentryReport()
+                                                                    }
+                                                                }
+                                                            }.onFailure { throwable ->
+                                                                if (throwable is CancellationException) throw throwable
+                                                                throwable.snackbarReport(
+                                                                    snackbarHostState,
+                                                                    transferCoroutineScope,
+                                                                    "导入失败",
+                                                                    hapticFeedback
+                                                                )
+                                                            }
+                                                            isImportingBundle = false
+                                                        }
+                                                    },
+                                                    enabled = !isImportingBundle
+                                                ) {
+                                                    Text(if (isImportingBundle) "导入中..." else "立即导入")
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1063,6 +1278,7 @@ class MainActivity : ComponentActivity() {
         if (parsedSignRequest != null || isOpenAllowQuerySetting) {
             intent.clearHandledActionExtras()
         }
+        consumeCampusTransferIntent(intent)
         setIntent(intent)
         super.onNewIntent(intent)
     }

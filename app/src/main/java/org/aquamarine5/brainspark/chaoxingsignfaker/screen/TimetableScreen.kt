@@ -1,5 +1,7 @@
 package org.aquamarine5.brainspark.chaoxingsignfaker.screen
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -113,6 +115,7 @@ fun TimetableScreen(
     var isEditingLessonDialogOpen by remember { mutableStateOf(false) }
     var editingOriginalLesson by remember { mutableStateOf<ChaoxingLesson?>(null) }
     var isShowLocationTransferDialog by remember { mutableStateOf(false) }
+    var isTransferDialogDefaultImport by remember { mutableStateOf(false) }
     var isShowLessonTransferDialog by remember { mutableStateOf(false) }
 
     val schedule = dataStore?.classSchedule
@@ -321,7 +324,8 @@ fun TimetableScreen(
 
     if (isShowLocationTransferDialog) {
         CampusLocationTransferDialog(
-            onDismiss = { isShowLocationTransferDialog = false }
+            onDismiss = { isShowLocationTransferDialog = false },
+            isDefaultImportTab = isTransferDialogDefaultImport
         )
     }
 
@@ -434,7 +438,22 @@ fun TimetableScreen(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("导出 / 导入坐标 JSON") },
+                        text = { Text("从畅课导入（联包 / 文件）") },
+                        leadingIcon = {
+                            Icon(
+                                painterResource(R.drawable.ic_package_open),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            isMenuExpanded = false
+                            isTransferDialogDefaultImport = true
+                            isShowLocationTransferDialog = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("导出 / 导入联包与坐标 JSON") },
                         leadingIcon = {
                             Icon(
                                 painterResource(R.drawable.ic_share),
@@ -444,6 +463,7 @@ fun TimetableScreen(
                         },
                         onClick = {
                             isMenuExpanded = false
+                            isTransferDialogDefaultImport = false
                             isShowLocationTransferDialog = true
                         }
                     )
@@ -559,7 +579,7 @@ fun TimetableScreen(
                         if (todayLessons.isEmpty()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                "今天没有排课，点击右上角可同步学习通课表或手动添加课程。",
+                                "今天没有排课，可点击右上角同步学习通课表、从畅课导入或手动添加课程。",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -595,8 +615,24 @@ fun TimetableScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    FilledTonalButton(
+                        onClick = {
+                            isTransferDialogDefaultImport = true
+                            isShowLocationTransferDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_package_open),
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("从畅课导入", fontSize = 12.sp)
+                    }
                     AssistChip(
                         onClick = { triggerBatchResolve() },
                         enabled = !isBatchResolving,
@@ -610,8 +646,11 @@ fun TimetableScreen(
                         }
                     )
                     AssistChip(
-                        onClick = { isShowLocationTransferDialog = true },
-                        label = { Text("坐标导入/导出", fontSize = 12.sp) },
+                        onClick = {
+                            isTransferDialogDefaultImport = false
+                            isShowLocationTransferDialog = true
+                        },
+                        label = { Text("联包/坐标导出", fontSize = 12.sp) },
                         leadingIcon = {
                             Icon(
                                 painterResource(R.drawable.ic_share),
@@ -1205,6 +1244,36 @@ private fun LessonJsonTransferDialog(
     var importInput by remember { mutableStateOf("") }
     var isWorking by remember { mutableStateOf(false) }
 
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            CampusLocationTransferHelper.readTextFromUri(context, uri)
+                .onSuccess { content ->
+                    importInput = content
+                    val preview = CampusLocationTransferHelper.previewTransferJson(content).getOrNull()
+                    if (preview != null) {
+                        snackbarHost.displaySnackbar(
+                            "已加载文件：${preview.lessonCount} 门课程、${preview.locationCount} 个教室坐标",
+                            coroutineScope
+                        )
+                    } else {
+                        snackbarHost.displaySnackbar("已读取文件内容，请确认 JSON 格式", coroutineScope)
+                    }
+                }
+                .onFailure { throwable ->
+                    if (throwable is CancellationException) throw throwable
+                    throwable.snackbarReport(
+                        snackbarHost,
+                        coroutineScope,
+                        "读取文件失败",
+                        hapticFeedback
+                    )
+                }
+        }
+    }
+
     LaunchedEffect(Unit) {
         exportedJson = runCatching {
             CampusLocationTransferHelper.exportLessonsJson(context)
@@ -1214,12 +1283,22 @@ private fun LessonJsonTransferDialog(
         }
     }
 
+    val importPreview = remember(importInput) {
+        if (importInput.isBlank()) {
+            null
+        } else {
+            CampusLocationTransferHelper.previewTransferJson(importInput).getOrNull()
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("课表 JSON 导出 / 导入") },
+        title = { Text("课表 / 联包 JSON 导出与导入") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -1235,7 +1314,7 @@ private fun LessonJsonTransferDialog(
                     FilterChip(
                         selected = isImportTab,
                         onClick = { isImportTab = true },
-                        label = { Text("导入课表") },
+                        label = { Text("导入课表 / 联包") },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1257,13 +1336,37 @@ private fun LessonJsonTransferDialog(
                         Text("复制课表 JSON")
                     }
                 } else {
+                    OutlinedButton(
+                        onClick = {
+                            filePickerLauncher.launch(
+                                arrayOf("application/json", "text/plain", "*/*")
+                            )
+                        },
+                        enabled = !isWorking,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_package_open),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("选择 .json 文件导入", fontSize = 13.sp)
+                    }
                     OutlinedTextField(
                         value = importInput,
                         onValueChange = { importInput = it },
-                        placeholder = { Text("粘贴课表 JSON 数组或对象...") },
+                        placeholder = { Text("粘贴课表 / 联包 JSON 或选择文件...") },
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (importPreview != null) {
+                        Text(
+                            "识别结果：${importPreview.lessonCount} 门课程、${importPreview.locationCount} 个教室坐标",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1272,7 +1375,8 @@ private fun LessonJsonTransferDialog(
                         Text("导入前清空现有课表", fontSize = 13.sp)
                         Switch(
                             checked = isReplaceExisting,
-                            onCheckedChange = { isReplaceExisting = it }
+                            onCheckedChange = { isReplaceExisting = it },
+                            enabled = !isWorking
                         )
                     }
                     Row(
@@ -1288,6 +1392,7 @@ private fun LessonJsonTransferDialog(
                                     importInput = pasted
                                 }
                             },
+                            enabled = !isWorking,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("粘贴", fontSize = 12.sp)
@@ -1297,13 +1402,13 @@ private fun LessonJsonTransferDialog(
                                 if (isWorking) return@Button
                                 isWorking = true
                                 coroutineScope.launch {
-                                    CampusLocationTransferHelper.importLessonsJson(
+                                    CampusLocationTransferHelper.importAnyJson(
                                         context = context,
                                         rawJson = importInput,
-                                        isReplaceExisting = isReplaceExisting
+                                        isReplaceExistingLessons = isReplaceExisting
                                     ).onSuccess { result ->
                                         snackbarHost.displaySnackbar(
-                                            "课表导入完成：新增 ${result.importedCount} 节，跳过 ${result.skippedCount} 节",
+                                            CampusLocationTransferHelper.formatImportSummary(result),
                                             coroutineScope
                                         )
                                         onDismiss()
@@ -1312,7 +1417,7 @@ private fun LessonJsonTransferDialog(
                                         throwable.snackbarReport(
                                             snackbarHost,
                                             coroutineScope,
-                                            "导入课表失败",
+                                            "导入失败",
                                             hapticFeedback
                                         )
                                     }
